@@ -155,13 +155,13 @@ function progress(tasks) {
 }
 
 let toastTimer;
-function toast(msg) {
+function toast(msg, ms = 4000) {
   if (!msg) return;
   const el = $('#toast');
   el.textContent = msg;
   el.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove('show'), 4000);
+  toastTimer = setTimeout(() => el.classList.remove('show'), ms);
 }
 
 const ERROS = {
@@ -728,6 +728,32 @@ function startTimer(t, ops, inicio = Date.now()) {
   ops.push({ type: 'update', col: 'dailyTasks', id: t.id, data: { cronometroInicio: ini, sessoes: t.sessoes } });
 }
 
+// Muda a hora em que uma tarefa (rodando) começou para `novo` (ms), sem parar o cronômetro.
+// Mais cedo: a 1ª sessão começa antes. Mais tarde: as sessões que acabaram antes de `novo` saem
+// (o que foi anotado nelas passa para a seguinte) e a próxima começa em `novo`.
+function mudaInicio(t, novo) {
+  const ss = (t.sessoes || []).filter((x) => x.i).sort((a, b) => a.i - b.i);
+  if (!ss.length || novo > Date.now()) return false;
+  let gasto = t.tempoGasto || 0; // segundos das sessões fechadas (a aberta conta pelo cronometroInicio)
+  const notas = [];
+  const ficam = ss.filter((x) => {
+    if (!x.f || x.f > novo) return true;
+    gasto -= (x.f - x.i) / 1000;
+    if (x.obs) notas.push(x.obs);
+    return false;
+  });
+  const first = ficam[0];
+  if (!first) return false;
+  const dif = first.i - novo;
+  first.i = novo;
+  if (first.f) gasto += dif / 1000;
+  else t.cronometroInicio = novo;
+  if (notas.length) first.obs = [...notas, first.obs].filter(Boolean).join(' · ');
+  t.sessoes = ficam;
+  t.tempoGasto = Math.max(0, Math.round(gasto));
+  return true;
+}
+
 // Cronômetro ligado em outro dia: " de ontem" ou " do dia 23/11" (hoje: nada).
 const desdeDia = (ms) => {
   const d = U.ymd(new Date(ms));
@@ -1167,13 +1193,21 @@ function viewHoje() {
     const e = Math.min(1440, sp.e - off);
     if (e > s) items.push({ t, s, e, sp, vinda: true, off });
   }
+  // Rodando há pouco: o card ganha uma altura mínima (30 min, ou até o próximo bloco) para o nome aparecer inteiro.
+  // Só no desenho: o horário escrito continua o real ("14:11–agora").
+  for (const it of items) {
+    if (!isRunning(it.t)) continue;
+    const prox = Math.min(1440, ...items.filter((x) => x !== it && x.s >= it.e).map((x) => x.s));
+    it.e = Math.max(it.e, Math.min(it.s + 30, prox));
+  }
   // Iniciou outra coisa no horário de um bloco planejado (ex.: era Curso, iniciou Trabalho):
   // o tempo que a outra rodou sai do bloco planejado. Se sobrar nada, o bloco sai da agenda.
   // Conta só o tempo que de fato rodou (até agora), não o fim planejado da outra tarefa.
   const reais = items.filter((x) => x.sp.real).map((x) => {
     const r = spanOf(x.t);
     const off = x.off || 0;
-    return { t: x.t, s: Math.max(0, r.s - off), e: Math.min(1440, r.e - off) };
+    // Rodando: usa a altura mínima do desenho, para não sobrar um pedaço do bloco planejado logo abaixo.
+    return { t: x.t, s: Math.max(0, r.s - off), e: isRunning(x.t) ? x.e : Math.min(1440, r.e - off) };
   });
   for (const x of items.filter((y) => !y.sp.real && !y.t.manter)) {
     let partes = [[x.s, x.e]];
@@ -3620,19 +3654,20 @@ function openDailyForm(t) {
   const editing = !!t.id;
   const fixa = editing && t.origem === 'fixa';
   const catId = t.categoriaId || (t.clienteId ? workCatId() : '') || defaultCat(false);
-  const fim0 = real ? fimDe(t) : '';
-  const gasto = Math.round(elapsed(t) / 60);
+  // Rodando: Tempo gasto e Término ficam em branco (ainda não acabou). Preencher um deles para o cronômetro nessa hora.
+  const fim0 = real && !run ? fimDe(t) : '';
+  const gasto = run ? '' : Math.round(elapsed(t) / 60);
   const pausas = real && !run && t.duracao - gasto > 1;
   const camposHora = real
     ? `<label class="field"><span>Dia</span><input type="date" name="data" required value="${t.data}" ${fixa ? 'disabled' : ''}></label>
     <div class="fin3">
       <label class="field"><span>Início</span><input type="time" name="horario" required value="${t.horario}" data-horario></label>
-      <label class="field"><span>Tempo gasto <em>min</em></span><input type="number" name="tempoMin" min="0" max="1440" step="1" inputmode="numeric" value="${gasto}" data-orig="${gasto}" data-tempo></label>
+      <label class="field"><span>Tempo gasto <em>min</em></span><input type="number" name="tempoMin" min="0" max="1440" step="1" inputmode="numeric" value="${gasto}" data-orig="${gasto}" ${run ? 'placeholder="rodando"' : ''} data-tempo></label>
       <label class="field"><span>Término</span><input type="time" name="fim" value="${fim0}" data-fim></label>
     </div>
     <p class="hint">${
       run
-        ? 'O cronômetro continua rodando. Término depois de agora: até quando vai o bloco. Término antes de agora ou tempo gasto mudado: para nessa hora.'
+        ? 'Rodando agora: o tempo gasto e o término ficam em branco. Mudar o Início muda só a hora em que começou, e o cronômetro continua. Para parar numa hora que já passou, preencha o Término.'
         : `${pausas ? `Com pausas: ${U.fmtDur(t.duracao * 60)} do começo ao fim, ${U.fmtDur(gasto * 60)} de tempo gasto. ` : ''}Mudar o tempo gasto muda o término, e o contrário também. Ao salvar, fica um registro só: do início ao término.`
     }</p>
     <div hidden>${avisoFields(t)}</div>`
@@ -4232,19 +4267,25 @@ const FORMS = {
           // Nada mudou nas horas: o planejado da tarefa fica como estava.
           Object.assign(patch, { horario: t.horario, duracao: t.duracao || null });
         } else if (isRunning(t) && !mexeuG && (!mexeuFim || fa == null || fa > nowRel)) {
-          // Continua rodando. Mudar o Início muda quando ele começou (ex.: "comecei 10h30").
-          const ss = (t.sessoes || []).filter((x) => x.i);
-          if (mexeuIni && ini != null && ss.length) {
-            const first = ss.reduce((x, y) => (x.i <= y.i ? x : y));
+          // Continua rodando. Mudar o Início muda quando ele começou (ex.: "comecei 10h30"); o planejado fica como estava,
+          // a não ser que tenha colocado um Término depois de agora (até quando vai o bloco).
+          if (!mexeuFim || fa == null) Object.assign(patch, { horario: t.horario, duracao: t.duracao || null });
+          if (mexeuIni && ini != null) {
             const novo = tsOf(newDate, ini);
-            const anterior = ss.filter((x) => x !== first && x.f && x.f <= first.i).reduce((m, x) => Math.max(m, x.f), 0);
-            if (novo < (first.f || Date.now()) && novo >= anterior) {
-              const dif = first.i - novo;
-              first.i = novo;
-              if (first.f) patch.tempoGasto = Math.max(0, Math.round((t.tempoGasto || 0) + dif / 1000));
-              else patch.cronometroInicio = novo; // sessão aberta: conta desde o novo começo
-              patch.sessoes = t.sessoes;
+            const atual = Math.min(...(t.sessoes || []).filter((x) => x.i).map((x) => x.i));
+            if (novo > Date.now()) {
+              delete form.dataset.salvando;
+              form.elements.horario.focus();
+              return toast('Esse horário ainda não chegou.');
             }
+            // Bem mais cedo (ex.: digitou 02:11 querendo 14:11): confirma com um segundo Salvar.
+            if (atual - novo > 3 * 3600_000 && form.dataset.confirmaIni !== f.horario) {
+              form.dataset.confirmaIni = f.horario;
+              delete form.dataset.salvando;
+              form.elements.horario.focus();
+              return toast(`Começou às ${f.horario}? Fica rodando há ${U.fmtDur(Math.round((Date.now() - novo) / 1000))}. Toque em Salvar de novo para confirmar.`, 6000);
+            }
+            if (mudaInicio(t, novo)) Object.assign(patch, { sessoes: t.sessoes, tempoGasto: t.tempoGasto, cronometroInicio: t.cronometroInicio });
           }
         } else if (ini != null && g) {
           // Um registro só: do início até início + tempo gasto (para o cronômetro, se estiver rodando).
