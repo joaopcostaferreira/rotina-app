@@ -359,6 +359,15 @@ export function createFin(ctx) {
   // Gastos: por descrição (categoria), em tons de vermelho, laranja e amarelo.
   // 8 cores fixas por pizza (validadas para daltonismo); da 9ª em diante, tons calculados na mesma família.
   // Passar o mouse (ou o dedo) numa fatia ou num nome apaga as outras e mostra o valor no meio da pizza.
+  // Clicar abre uma janela com os lançamentos daquele cliente ou descrição no mês (data e valor).
+  const chavePizza = (tipo, t) => (tipo === 'ganhos' && t.clienteId && cliById(t.clienteId) ? `cli:${t.clienteId}` : `cat:${chaveTx.cat(t)}`);
+  function nomePizza(tipo, k) {
+    if (k.startsWith('cli:')) return cliById(k.slice(4))?.nome || 'Sem cliente';
+    const c = k.slice(4);
+    return (c !== '-' && catFin(c)?.nome) || (tipo === 'ganhos' ? 'Sem cliente' : 'Sem descrição');
+  }
+  const txDaPizza = (tipo, ym) =>
+    doMes(ym).filter((t) => (t.contaId || t.cartaoId) && !ehSaldoIni(t) && t.tipo === (tipo === 'ganhos' ? 'entrada' : 'saida'));
   const PIZZA = {
     ganhos: { tit: 'Ganhos do mês', aria: 'Ganhos do mês por cliente', vazio: 'Nenhum ganho neste mês.', falta: 'a receber', hue: [125, 235], v: 'gg' },
     gastos: { tit: 'Gastos do mês', aria: 'Gastos do mês por descrição', vazio: 'Nenhum gasto neste mês.', falta: 'a pagar', hue: [0, 48], v: 'gs' },
@@ -368,12 +377,11 @@ export function createFin(ctx) {
     if (!lista.length) return `<div class="fin-ganhos fin-${tipo}"><p class="fin-ganhos-tit">${P.tit}</p><p class="muted sm">${P.vazio}</p></div>`;
     const por = new Map();
     for (const t of lista) {
-      const c = tipo === 'ganhos' && t.clienteId && cliById(t.clienteId);
-      const nome = c ? c.nome : (t.catId && catFin(t.catId)?.nome) || (tipo === 'ganhos' ? 'Sem cliente' : 'Sem descrição');
-      const g = por.get(nome) || { nome, valor: 0, falta: 0 };
+      const k = chavePizza(tipo, t);
+      const g = por.get(k) || { k, nome: nomePizza(tipo, k), valor: 0, falta: 0 };
       g.valor = r2(g.valor + t.valor);
       if (!t.realizado) g.falta = r2(g.falta + t.valor);
-      por.set(nome, g);
+      por.set(k, g);
     }
     const grupos = [...por.values()].sort((a, b) => b.valor - a.valor);
     const [h0, h1] = P.hue;
@@ -387,7 +395,7 @@ export function createFin(ctx) {
     let ini = 0;
     const arcos = grupos.map((g, i) => {
       const len = total ? (g.valor / total) * C : 0;
-      const a = `<circle class="fin-g-fatia" data-g="${i}" data-v="${esc(centro(g.valor))}" data-p="${pctDe(g.valor, total)}" r="${R}" cx="60" cy="60" stroke="${cor(i)}" stroke-dasharray="${Math.max(0, len - gap).toFixed(2)} ${C.toFixed(2)}" stroke-dashoffset="${(-ini).toFixed(2)}"><title>${esc(g.nome)}: ${brl(g.valor)} (${pctDe(g.valor, total)})</title></circle>`;
+      const a = `<circle class="fin-g-fatia" data-g="${i}" data-action="fin-pizza-ver" data-tipo="${tipo}" data-k="${esc(g.k)}" data-v="${esc(centro(g.valor))}" data-p="${pctDe(g.valor, total)}" r="${R}" cx="60" cy="60" stroke="${cor(i)}" stroke-dasharray="${Math.max(0, len - gap).toFixed(2)} ${C.toFixed(2)}" stroke-dashoffset="${(-ini).toFixed(2)}"><title>${esc(g.nome)}: ${brl(g.valor)} (${pctDe(g.valor, total)})</title></circle>`;
       ini += len;
       return a;
     });
@@ -401,14 +409,37 @@ export function createFin(ctx) {
         </svg>
         <ul class="fin-ganhos-lista">${grupos
           .map(
-            (g, i) => `<li data-g="${i}"><span class="fin-g-cor" style="background:${cor(i)}"></span>
-            <span class="fin-g-nome">${esc(g.nome)}${g.falta ? ` <small class="muted">${g.falta === g.valor ? P.falta : `${brl(g.falta)} ${P.falta}`}</small>` : ''}</span>
+            (g, i) => `<li data-g="${i}" data-action="fin-pizza-ver" data-tipo="${tipo}" data-k="${esc(g.k)}" title="Ver os lançamentos do mês"><span class="fin-g-cor" style="background:${cor(i)}"></span>
+            <button type="button" class="fin-g-nome">${esc(g.nome)}${g.falta ? ` <small class="muted">${g.falta === g.valor ? P.falta : `${brl(g.falta)} ${P.falta}`}</small>` : ''}</button>
             <strong>${brl(g.valor)}</strong><small class="muted fin-g-pct">${pctDe(g.valor, total)}</small></li>`,
           )
           .join('')}</ul>
       </div>
       ${falta ? `<p class="muted sm">Inclui ${brl(falta)} ainda ${P.falta}.</p>` : ''}
     </div>`;
+  }
+  // Janela com os lançamentos de um cliente (ganhos) ou de uma descrição (gastos) no mês aberto, por dia.
+  function openPizza(tipo, k) {
+    const ym = S.finMes;
+    const doTipo = txDaPizza(tipo, ym);
+    const ts = doTipo.filter((t) => chavePizza(tipo, t) === k).sort(ordemTx);
+    if (!ts.length) return closeModal();
+    const ent = tipo === 'ganhos';
+    const tot = soma(ts);
+    const real = soma(ts.filter((t) => t.realizado));
+    const grupos = new Map();
+    for (const t of ts) grupos.set(t.data, [...(grupos.get(t.data) || []), t]);
+    const blocos = [...grupos].map(
+      ([d, arr]) => `<li class="tx-dia"><span>${esc(U.fmtDiaCurto(d))}</span><span>${brl(soma(arr))}</span></li>${arr.map((t) => txRow(t, { data: false })).join('')}`,
+    );
+    openModal(`<div class="modal-body fin-form fin-pizza-pop" data-pizza-pop="${tipo}" data-k="${esc(k)}">
+      ${modalHead(esc(nomePizza(tipo, k)))}
+      <p class="muted sm fin-pop-sub">${esc(U.fmtMes(ym))} · ${ent ? 'Ganhos' : 'Gastos'} · ${k.startsWith('cli:') ? 'cliente' : 'descrição'}</p>
+      <div class="fin-total"><div><span class="muted sm">${ts.length} ${ent ? 'entrada' : 'saída'}${ts.length === 1 ? '' : 's'} · ${pctDe(tot, soma(doTipo))} do mês</span>
+        <strong class="${ent ? 'pos' : 'neg'}">${brl(tot)}</strong>
+        ${Math.abs(tot - real) > 0.004 ? `<small class="muted">${ent ? 'recebido' : 'pago'} ${brl(real)} · ${PIZZA[tipo].falta} ${brl(tot - real)}</small>` : ''}</div></div>
+      <ul class="tx-list card">${blocos.join('')}</ul>
+    </div>`);
   }
   const pctDe = (v, total) => `${total ? Math.round((v * 100) / total) : 0}%`;
   // Destaque da fatia: as outras apagam e o meio mostra o valor e a porcentagem dela.
@@ -910,15 +941,23 @@ export function createFin(ctx) {
       const o = (v, l) => `<option value="${esc(v)}" ${v === f[campo] ? 'selected' : ''}>${esc(l)}</option>`;
       return `<label class="field"><span>${rot}</span><select data-fin-f="${campo}">${o('', todos)}${ops.map(([v, l]) => o(v, l)).join('')}</select></label>`;
     }
-    const s = f.sel?.[campo];
+    return `<div class="field fin-ms-field"><span>${rot}</span>
+      <button type="button" class="fin-ms-btn" data-action="fin-ms-abrir" data-kind="${kind}" data-campo="${campo}" aria-haspopup="dialog">${resumoMs(ops, f.sel?.[campo], todos)}</button></div>`;
+  }
+  // Janela do "Marcar vários": cada marca já filtra a lista de trás.
+  function openMs(kind, campo) {
+    const s = S.finF[kind].sel?.[campo];
+    const ops = opcoesFiltro(kind, campo);
     const bt = (on, txt) => `<button type="button" class="btn ghost sm" data-action="fin-ms-todos" data-kind="${kind}" data-campo="${campo}" data-on="${on}">${txt}</button>`;
-    return `<div class="field fin-ms-field"><span>${rot}</span><details class="fin-ms" data-fin-ms="${campo}">
-        <summary>${resumoMs(ops, s, todos)}</summary>
-        <div class="fin-ms-pop">
-          <div class="fin-ms-acts">${bt(1, 'Marcar todos')}${bt(0, 'Desmarcar todos')}</div>
-          ${ops.map(([v, l]) => `<label class="fin-ms-op"><input type="checkbox" data-fin-m="${campo}" value="${esc(v)}" ${!s || s.includes(v) ? 'checked' : ''}><span>${esc(l)}</span></label>`).join('')}
-        </div>
-      </details></div>`;
+    openModal(`<div class="modal-body fin-form" data-fin-kind="${kind}">
+      ${modalHead(ROTULO[campo][0])}
+      <div class="fin-ms-janela" data-fin-ms="${campo}">
+        ${ops.length > 8 ? `<label class="field fin-busca">${icon('busca')}<input type="search" placeholder="Buscar" data-fin-ms-busca autocomplete="off"></label>` : ''}
+        <div class="fin-ms-acts">${bt(1, 'Marcar todos')}${bt(0, 'Desmarcar todos')}</div>
+        <div class="fin-ms-ops">${ops.map(([v, l]) => `<label class="fin-ms-op"><input type="checkbox" data-fin-m="${campo}" value="${esc(v)}" ${!s || s.includes(v) ? 'checked' : ''}><span>${esc(l)}</span></label>`).join('')}</div>
+      </div>
+      <footer class="modal-actions"><span class="grow"></span><button type="button" class="btn primary" data-action="close-modal">Pronto</button></footer>
+    </div>`);
   }
   // Liga/desliga: tudo que estava em "Todas" vem marcado; um só escolhido vem só ele marcado.
   function trocaMulti(kind) {
@@ -948,7 +987,8 @@ export function createFin(ctx) {
     const cks = [...box.querySelectorAll('[data-fin-m]')];
     const on = cks.filter((c) => c.checked).map((c) => c.value);
     f.sel = { ...f.sel, [campo]: on.length === cks.length ? null : on };
-    box.querySelector('summary').innerHTML = resumoMs(opcoesFiltro(kind, campo), f.sel[campo], ROTULO[campo][1]);
+    const btn = document.querySelector(`[data-action="fin-ms-abrir"][data-kind="${kind}"][data-campo="${campo}"]`);
+    if (btn) btn.innerHTML = resumoMs(opcoesFiltro(kind, campo), f.sel[campo], ROTULO[campo][1]);
     atualizaLista(kind);
   }
 
@@ -2093,8 +2133,11 @@ export function createFin(ctx) {
     },
     'fin-mover': ({ kind }) => openMover(kind),
     'fin-multi': ({ kind }) => trocaMulti(kind),
+    'fin-ms-abrir': ({ kind, campo }) => openMs(kind, campo),
+    'fin-pizza-ver': ({ tipo, k }) => openPizza(tipo, k),
     'fin-ms-todos': ({ kind, campo, on }, el) => {
-      el.closest('[data-fin-ms]').querySelectorAll('[data-fin-m]').forEach((c) => (c.checked = on === '1'));
+      // Com a busca preenchida, marca ou desmarca só os que aparecem.
+      el.closest('[data-fin-ms]').querySelectorAll('.fin-ms-op:not([hidden]) [data-fin-m]').forEach((c) => (c.checked = on === '1'));
       marcaMs(kind, campo);
     },
     'fin-limpa': ({ kind }) => {
@@ -2112,6 +2155,8 @@ export function createFin(ctx) {
       t.realizado = !t.realizado;
       persist(db.update(COLS.tx, id, { realizado: t.realizado }));
       render();
+      const pop = document.querySelector('#modal[open] [data-pizza-pop]');
+      if (pop) return openPizza(pop.dataset.pizzaPop, pop.dataset.k);
       if (document.querySelector('#modal[open]')) {
         const k = t.cartaoId && cartaoById(t.cartaoId);
         if (k) openFatura(k);
@@ -2373,6 +2418,11 @@ export function createFin(ctx) {
   }
   function onInput(el) {
     if (el.matches('[data-fin-f]') && el.type === 'search') return onFiltro(el);
+    if (el.matches('[data-fin-ms-busca]')) {
+      const q = norm(el.value.trim());
+      el.closest('[data-fin-ms]').querySelectorAll('.fin-ms-op').forEach((o) => (o.hidden = !!q && !norm(o.textContent).includes(q)));
+      return true;
+    }
     if (el.matches('[data-fin-parcelas]')) return syncTxForm(el.form), true;
     return false;
   }
