@@ -225,7 +225,21 @@ export function createFin(ctx) {
   // Tela
   // -------------------------------------------------------------------------
 
+  // App aberto de um mês para o outro (ex.: deixado aberto no celular): quem estava no mês atual passa para o mês novo.
+  let mesHojeVisto = S.finMes;
+  function viraMes() {
+    const mesHoje = U.todayStr().slice(0, 7);
+    if (mesHoje === mesHojeVisto) return;
+    if (S.finMes === mesHojeVisto) {
+      S.finMes = mesHoje;
+      S.finSemana = null;
+      S.finDia = null;
+    }
+    mesHojeVisto = mesHoje;
+  }
+
   function view() {
+    viraMes();
     if (!S.fin) {
       load();
       return `<header class="page-head"><div><p class="eyebrow">Dinheiro · ${ctx.agora()}</p><h1>Finanças</h1></div></header>
@@ -2144,7 +2158,11 @@ export function createFin(ctx) {
       S.finF[kind] = filtro0();
       render();
     },
-    'fin-new-tx': ({ tipo }) => openTx({ tipo, data: S.finMes === U.todayStr().slice(0, 7) ? U.todayStr() : `${S.finMes}-01` }),
+    // Lançamento novo sempre começa com a data de hoje (mesmo olhando outro mês); para outra data, é só trocar no campo.
+    'fin-new-tx': ({ tipo }) => {
+      viraMes();
+      openTx({ tipo, data: U.todayStr() });
+    },
     'fin-edit-tx': ({ id }) => {
       const t = achar('tx', id);
       if (t) openTx(t);
