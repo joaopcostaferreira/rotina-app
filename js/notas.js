@@ -429,6 +429,12 @@ export function createNotas(ctx) {
   const bate = (e, q) =>
     !q || norm([e.titulo, e.texto, grupoDe(e.grupoId)?.nome, ...anexosDe(e).map((a) => a.nome)].filter(Boolean).join('\n')).includes(q);
 
+  const dataTxt = (ms) => {
+    const d = new Date(Number(ms));
+    return Number.isFinite(d.getTime()) ? `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}` : '';
+  };
+  const criadaTxt = (e) => (Number(e.criadoEm) > 0 ? dataTxt(e.criadoEm) : dataTxt(U.parseYmd(dataDe(e)).getTime()));
+
   function itemHTML(e, { grupo = false } = {}) {
     const q = (S.journalBusca || '').trim().toLowerCase();
     const txt = (e.texto || '').trim();
@@ -450,7 +456,7 @@ export function createNotas(ctx) {
       ${sel ? `<span class="journal-check" aria-hidden="true">${marcada ? icon('check') : ''}</span>` : ''}
       <span class="journal-corpo">
         <span class="journal-tit">${esc(tituloDe(e))}</span>
-        <span class="journal-date">${esc(U.fmtDiaCurto(d))}${/^(Hoje|Ontem)$/.test(rel) ? ` · ${rel}` : ''}${n ? ` · ${icon('clipe')}${n}` : ''}${g ? ` · ${icon('pasta')}${esc(g.nome)}` : ''}</span>
+        <span class="journal-date"><span class="journal-criada" title="Data em que a anotação foi criada">${icon('calendario')}Criada em ${esc(criadaTxt(e))}${/^(Hoje|Ontem)$/.test(rel) ? ` · ${rel}` : ''}</span>${n ? ` · ${icon('clipe')}${n}` : ''}${g ? ` · ${icon('pasta')}${esc(g.nome)}` : ''}</span>
         ${trecho ? `<span class="journal-snippet">${esc(trecho)}</span>` : ''}
       </span></button></li>`;
   }
@@ -494,15 +500,19 @@ export function createNotas(ctx) {
     const soltas = ordena(todas.filter((e) => !grupoIdDe(e)));
     const emUso = usado();
     return `
+      ${gs.length ? `<h2 class="journal-sec">${icon('pasta')}Grupos</h2>` : ''}
       <ul class="grupos" aria-label="Grupos">
         ${gs
           .map((x) => {
             const n = todas.filter((e) => grupoIdDe(e) === x.id).length;
+            const criado = Number(x.criadoEm) > 0 ? dataTxt(x.criadoEm) : '';
             return `<li><button type="button" class="grupo" data-action="grupo-open" data-id="${esc(x.id)}" data-drop-grupo="${esc(x.id)}">
-              ${icon('pasta')}<span class="grupo-nome">${esc(x.nome)}</span><span class="grupo-n">${plural(n, 'anotação', 'anotações')}</span></button></li>`;
+              <span class="grupo-topo"><span class="grupo-ic">${icon('pasta')}</span><span class="grupo-n">${n}</span></span>
+              <span class="grupo-nome">${esc(x.nome)}</span>
+              <span class="grupo-info">${plural(n, 'anotação', 'anotações')}</span>
+              ${criado ? `<span class="grupo-data" title="Data em que o grupo foi criado">${icon('calendario')}Criado em ${criado}</span>` : ''}</button></li>`;
           })
           .join('')}
-        <li><button type="button" class="grupo novo" data-action="grupo-novo">${icon('plus')}<span class="grupo-nome">Novo grupo</span></button></li>
       </ul>
       ${barraHTML(gs.length ? `${plural(soltas.length, 'anotação', 'anotações')} fora de grupos` : plural(soltas.length, 'anotação', 'anotações'), soltas.length > 0)}
       ${soltas.length
@@ -514,6 +524,7 @@ export function createNotas(ctx) {
   const buscaHTML = (onde) =>
     `<label class="journal-search">${icon('busca')}<input type="search" data-journal-search placeholder="Buscar ${onde}" value="${esc(S.journalBusca || '')}" aria-label="Buscar ${onde}"></label>`;
   const novaBtn = `<button type="button" class="btn primary" data-action="nota-nova">${icon('plus')}<span>Nova<span class="so-largo"> anotação</span></span></button>`;
+  const grupoBtn = `<button type="button" class="btn soft" data-action="grupo-novo">${icon('pasta')}<span><span class="so-largo">Novo grupo</span><span class="so-curto">Grupo</span></span></button>`;
 
   function viewLista() {
     const g = grupoDe(S.notaGrupo);
@@ -523,9 +534,9 @@ export function createNotas(ctx) {
           <div class="daynav-title"><span class="eyebrow">Anotações · Grupo</span><h1>${esc(g.nome)}</h1></div>
           <button type="button" class="icon-btn" data-action="grupo-edit" data-id="${esc(g.id)}" aria-label="Renomear ou excluir o grupo" title="Renomear ou excluir o grupo">${icon('edit')}</button>
         </div><div class="head-btns">${novaBtn}</div></header>`
-      : `<header class="page-head">
+      : `<header class="page-head journal-head">
           <div><p class="eyebrow">Notas e documentos · ${agora()}</p><h1>Anotações</h1></div>
-          <div class="head-btns">${novaBtn}</div></header>`;
+          <div class="head-btns">${grupoBtn}${novaBtn}</div></header>`;
     return `${head}
       <section class="card journal-index">
         ${buscaHTML(g ? 'neste grupo' : 'nas anotações')}

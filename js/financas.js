@@ -35,7 +35,7 @@ const TABS = [
 
 export function createFin(ctx) {
   const { S, db, U, esc, icon, openModal, closeModal, toast, persist, render, ask, modalHead, modalFoot, isAtivo, norm } = ctx;
-  const { workCatId, ensureRange, elapsed, visible } = ctx;
+  const { workCatId, ensureRange, elapsed, visible, partilha } = ctx;
 
   // -------------------------------------------------------------------------
   // Estado e dados
@@ -1230,13 +1230,19 @@ export function createFin(ctx) {
   ];
   const MIN_HORAS = 0.25; // menos de 15 min não dá um valor confiável
 
-  function horaHTML() {
+  // Período da tela "Por hora": o mês da tela, ou os 3/12 meses até ele (o tempo só até hoje).
+  function periodoHora() {
     const [per, , n] = PER_HORA.find((p) => p[0] === S.finHoraPer) || PER_HORA[0];
     const de = `${U.addMonths(S.finMes, 1 - n)}-01`;
     const ate = fimDoMes(S.finMes);
     const hoje = U.todayStr();
     const ateTempo = ate < hoje ? ate : hoje;
     const nomePer = n === 1 ? U.fmtMes(S.finMes) : `${mesCurto(de.slice(0, 7))} a ${mesCurto(S.finMes)}`;
+    return { per, n, de, ate, ateTempo, nomePer };
+  }
+
+  function horaHTML() {
+    const { per, de, ate, ateTempo, nomePer } = periodoHora();
     const chips = `<div class="tab-chips fin-hora-chips">${PER_HORA.map(
       ([id, l]) => `<button type="button" class="tab-chip${id === per ? ' on' : ''}" data-action="fin-hora-per" data-per="${id}">${l}</button>`,
     ).join('')}</div>`;
@@ -1248,16 +1254,24 @@ export function createFin(ctx) {
     const wid = workCatId();
     const linhas = new Map();
     const linha = (id) => {
-      if (!linhas.has(id)) linhas.set(id, { id, seg: 0, rec: 0, aRec: 0 });
+      if (!linhas.has(id)) linhas.set(id, { id, seg: 0, comp: 0, rec: 0, aRec: 0 });
       return linhas.get(id);
     };
+    // Tarefa conjunta (vários clientes rodando juntos): no total a hora conta uma vez só;
+    // em cada cliente ela conta cheia, para saber quanto vale a hora dele.
+    const PT = partilha();
     let segTrabalho = 0;
+    let segComp = 0;
     for (let d = de; d <= ateTempo; d = U.addDays(d, 1)) {
       for (const t of visible(S.days[d] || [])) {
         const seg = elapsed(t);
         if (seg < 1 || !(t.clienteId || (wid && t.categoriaId === wid))) continue;
-        segTrabalho += seg;
-        linha(t.clienteId || '_sem').seg += seg;
+        const pt = PT.get(t);
+        segTrabalho += Math.max(0, seg - (pt?.menos || 0));
+        segComp += pt?.seg || 0;
+        const x = linha(t.clienteId || '_sem');
+        x.seg += seg;
+        x.comp += pt?.seg || 0;
       }
     }
     for (const t of F().tx) {
@@ -1291,9 +1305,15 @@ export function createFin(ctx) {
       const corpo = `<span class="fin-hora-top"><span class="grow">${esc(nomeCli(x.id))}</span><strong class="${x.vh === 0 ? 'neg' : ''}">${val}</strong></span>
         <span class="bar"><span style="width:${x.vh ? Math.max(2, Math.round((x.vh * 100) / maxVh)) : 0}%"></span></span>
         <span class="muted sm">${esc(sub.join(' · '))}</span>`;
-      return x.id === '_sem'
-        ? `<li><div class="fin-hora-row">${corpo}</div></li>`
-        : `<li><button type="button" class="fin-hora-row" data-action="fin-hora-cli" data-cli="${esc(x.id)}" title="Ver as receitas deste cliente">${corpo}</button></li>`;
+      // Bolinha amarela com a correntinha: parte das horas foi em tarefa conjunta. Toque: com quem e quando.
+      const dica = `${U.fmtDur(x.comp)} compartilhada · total ${U.fmtDur(x.seg)}`;
+      const cj = x.comp >= 60
+        ? `<button type="button" class="cj-bola" data-action="fin-hora-cj" data-cli="${esc(x.id)}" title="${esc(dica)}" aria-label="${esc(`${dica}. Ver as horas compartilhadas`)}">${icon('corrente')}</button>`
+        : '';
+      const el = x.id === '_sem'
+        ? `<div class="fin-hora-row">${corpo}</div>`
+        : `<button type="button" class="fin-hora-row" data-action="fin-hora-cli" data-cli="${esc(x.id)}" title="Ver as receitas deste cliente">${corpo}</button>`;
+      return `<li${cj ? ' class="tem-cj"' : ''}>${el}${cj}</li>`;
     };
 
     return `${chips}
@@ -1302,6 +1322,7 @@ export function createFin(ctx) {
         <p class="muted sm">Sua hora em ${esc(nomePer)}</p>
         <p class="fin-big">${media != null ? `${brl(media)}<small class="muted">/h</small>` : '—'}</p>
         <p class="muted sm">${brl(recTotal)} de clientes em <strong>${U.fmtDur(segTrabalho)}</strong> de trabalho no cronômetro.${semTempo ? ` Fora da conta: ${brl(semTempo)} de clientes sem tempo marcado.` : ''}</p>
+        ${segComp >= 60 ? `<p class="muted sm fin-cj-nota">${icon('corrente')}Tarefa conjunta: aqui a hora em que vários clientes rodaram juntos conta uma vez; em cada cliente abaixo ela conta cheia.</p>` : ''}
       </section>
       <section class="card">
         <h2 class="card-title">${icon('clientes')}Por cliente</h2>
@@ -1314,6 +1335,47 @@ export function createFin(ctx) {
         <p class="muted sm">Conta as entradas do cliente com data no período (recebidas e a receber) divididas pelas horas do cronômetro nas tarefas dele. Quando o pagamento cai num mês e o trabalho foi em outro, o mês sozinho distorce: veja em 3 meses.</p>
       </section>
     </div>`;
+  }
+
+  // Horas de um cliente em tarefa conjunta no período da tela "Por hora": quando, quanto e com quem.
+  function openCompart(cliId) {
+    const { de, ateTempo, nomePer } = periodoHora();
+    const PT = partilha();
+    const hh = (ms) => {
+      const d = new Date(ms);
+      return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    };
+    const nomeDe = (o) => cliNome(o.clienteId) || o.servico || o.titulo || '';
+    const rows = [];
+    let comp = 0;
+    let total = 0;
+    for (let d = de; d <= ateTempo; d = U.addDays(d, 1)) {
+      for (const t of visible(S.days[d] || [])) {
+        if (t.clienteId !== cliId) continue;
+        total += elapsed(t);
+        for (const tr of PT.get(t)?.trechos.values() || []) {
+          rows.push({ t, ...tr });
+          comp += tr.seg;
+        }
+      }
+    }
+    rows.sort((a, b) => b.i - a.i);
+    openModal(`<div class="modal-body rel-dias cj-pop">
+      ${modalHead(`${icon('corrente')}${esc(cliNome(cliId) || 'Cliente')}`)}
+      <p class="muted sm">${esc(nomePer)} · <strong>${U.fmtDur(comp)}</strong> compartilhada de ${U.fmtDur(total)} no total (${U.fmtDur(Math.max(0, total - comp))} sozinho).</p>
+      ${
+        rows.length
+          ? `<ul class="rd-lista">${rows
+              .map(
+                (r) => `<li><div class="rd-txt"><strong>${esc(U.fmtDiaCurto(r.t.data))} · ${hh(r.i)}–${hh(r.f)}</strong>
+                <small class="muted">${esc([r.t.servico || r.t.titulo, `junto com ${[...r.com].map(nomeDe).filter(Boolean).join(', ') || 'outras'}`].filter(Boolean).join(' · '))}</small></div>
+                <span class="rd-h">${U.fmtDur(r.seg)}</span></li>`,
+              )
+              .join('')}</ul>`
+          : '<p class="muted">Nenhuma hora compartilhada neste período.</p>'
+      }
+      <p class="muted sm">Aqui no "Por hora" a hora do cliente conta cheia. No relatório e na sua hora geral ela entra dividida entre os que rodaram juntos.</p>
+    </div>`);
   }
 
   // -------------------------------------------------------------------------
@@ -2182,6 +2244,7 @@ export function createFin(ctx) {
       S.finHoraPer = per;
       render();
     },
+    'fin-hora-cj': ({ cli }) => openCompart(cli),
     // Abre as receitas do cliente no mesmo período da tela "Por hora".
     'fin-hora-cli': ({ cli }) => {
       const n = PER_HORA.find((p) => p[0] === S.finHoraPer)?.[2] || 1;

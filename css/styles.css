@@ -5007,6 +5007,7 @@ body.pop-aberto { overflow: hidden; }
 
 /* Relatórios: itens que abrem os dias */
 .donut-wrap.clica .legend li[data-action] { cursor: pointer; }
+.donut-wrap.clica path[data-action] { cursor: pointer; }
 .donut-wrap.clica .legend li[data-action]:hover,
 .donut-wrap.clica .legend li[data-action]:focus-visible { background: var(--surface-2); outline: none; }
 .rel-dias .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--c); margin-right: 8px; vertical-align: middle; }
@@ -5145,18 +5146,30 @@ button.fin-g-nome:focus-visible { outline: 2px solid var(--accent); outline-offs
 .journal-uso { display: flex; align-items: center; gap: 6px; margin: 6px 2px 0; }
 .journal-uso .i { width: 14px; height: 14px; flex: none; }
 
-/* Grupos */
-.grupos { list-style: none; margin: 0 0 6px; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
-.grupo { display: grid; gap: 3px; align-content: start; justify-items: start; width: 100%; height: 100%; min-height: 86px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface-2); color: var(--text); text-align: left; }
-.grupo:hover { border-color: var(--accent); }
-.grupo .i { width: 20px; height: 20px; color: var(--accent); margin-bottom: 3px; }
-.grupo-nome { font-size: 14.5px; font-weight: 650; line-height: 1.25; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.grupo-n { font-size: 12.5px; color: var(--muted); }
-.grupo.novo { border-style: dashed; background: none; color: var(--muted); align-content: center; justify-items: center; text-align: center; }
-.grupo.novo .i { color: var(--muted); margin: 0; }
-.grupo.novo .grupo-nome { font-weight: 600; }
+/* Grupos: cada um é uma pasta (com a aba em cima), o número de anotações e a data em que foi criado. */
+.journal-sec { display: flex; align-items: center; gap: 6px; margin: 4px 2px 0; font-size: 13px; font-weight: 650; color: var(--muted); }
+.journal-sec .i { width: 15px; height: 15px; }
+.grupos { list-style: none; margin: 0 0 8px; padding: 10px 0 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 18px 10px; }
+.grupo { position: relative; display: grid; gap: 4px; align-content: start; justify-items: start; width: 100%; height: 100%; min-height: 112px; padding: 12px 14px 12px; border: 1px solid var(--border); border-radius: 4px 14px 14px 14px; background: linear-gradient(180deg, var(--accent-soft), var(--surface) 75%); color: var(--text); text-align: left; transition: border-color 0.15s, box-shadow 0.15s, transform 0.15s; }
+.grupo::before { content: ''; position: absolute; left: -1px; bottom: 100%; width: 46%; height: 9px; border: 1px solid var(--border); border-bottom: 0; border-radius: 8px 12px 0 0; background: var(--accent-soft); }
+.grupo:hover { border-color: var(--accent); box-shadow: 0 6px 16px -10px rgba(0, 0, 0, 0.35); transform: translateY(-1px); }
+.grupo:hover::before { border-color: var(--accent); }
+.grupo-topo { display: flex; align-items: center; justify-content: space-between; width: 100%; margin-bottom: 2px; }
+.grupo-ic { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: var(--surface); color: var(--accent); box-shadow: inset 0 0 0 1px var(--border); }
+.grupo-ic .i { width: 19px; height: 19px; }
+.grupo-n { min-width: 24px; padding: 2px 8px; border-radius: 999px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--border); font-size: 12px; font-weight: 700; color: var(--muted); text-align: center; font-variant-numeric: tabular-nums; }
+.grupo-nome { font-size: 15px; font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.grupo-info { font-size: 12.5px; color: var(--muted); }
+.grupo-data { display: inline-flex; align-items: center; gap: 4px; margin-top: auto; padding-top: 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.grupo-data .i { width: 13px; height: 13px; flex: none; }
+.journal-criada { display: inline-flex; align-items: center; gap: 2px; font-weight: 600; }
+.journal-head { flex-wrap: wrap; row-gap: 10px; }
+.so-curto { display: none; }
+@media (max-width: 520px) {
+  .so-curto { display: inline; }
+}
 /* Arrastar uma anotação: os grupos viram alvo */
-body.arrastando-nota .grupo:not(.novo) { border-style: dashed; border-color: var(--accent); }
+body.arrastando-nota .grupo { border-style: dashed; border-color: var(--accent); }
 .alvo-on, body.arrastando-nota .grupo.alvo-on { border-style: solid; border-color: var(--accent); background: var(--accent-soft); box-shadow: 0 0 0 3px var(--accent-soft); }
 .grupo-soltar { display: none; flex-wrap: wrap; gap: 8px; }
 body.arrastando-nota .grupo-soltar { display: flex; }
@@ -5235,3 +5248,76 @@ dialog:has(.anexo-ver) { width: min(880px, calc(100% - 24px)); }
 .mover-op span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mover-op.novo { border-style: dashed; color: var(--muted); }
 .mover-op.novo .i { color: var(--muted); }
+
+/* ---------- v46: tarefa conjunta ---------- */
+.conj-btn { flex: none; white-space: nowrap; }
+.conj-btn .i { width: 15px; height: 15px; }
+.conj-btn[aria-pressed='true'] .i { color: inherit; }
+@media (max-width: 420px) {
+  .modal-body.start .modal-head h2 { font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
+  .modal-body.start .modal-head h2 .i { margin-right: 6px; vertical-align: -3px; }
+  .conj-todos .pick-new { flex-wrap: wrap; }
+  .conj-todos .pick-new input { flex: 1 1 100%; width: auto; }
+  .conj-todos .pick-new .btn { flex: 1 1 100%; justify-content: center; }
+  .conj-btn { padding-inline: 10px; }
+}
+.conj-pick.on { border-color: var(--accent); background: var(--accent-soft); }
+.conj-pick .caixa { display: grid; place-items: center; width: 20px; height: 20px; flex: none; border: 2px solid var(--border); border-radius: 6px; background: var(--surface); }
+.conj-pick .caixa .i { width: 13px; height: 13px; stroke-width: 3; color: var(--accent-text); opacity: 0; }
+.conj-pick.on .caixa { background: var(--accent); border-color: var(--accent); }
+.conj-pick.on .caixa .i { opacity: 1; }
+.modal-body.conj .modal-actions .btn.full { justify-content: center; }
+.conj-todos { display: grid; gap: 8px; padding: 10px 12px; border: 1px dashed var(--border); border-radius: var(--radius-sm); }
+.conj-todos .pick-title { margin: 0; }
+.conj-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.conj-chip { min-height: 34px; padding: 0 12px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text); font: inherit; font-size: 13.5px; font-weight: 550; cursor: pointer; }
+.conj-chip:hover { border-color: var(--accent); background: var(--accent-soft); }
+.conj-lista { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.conj-lista li { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 1.2fr); align-items: center; gap: 8px 10px; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.conj-lista .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--c); }
+.conj-nome { font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.conj-lista select, .conj-lista input { width: 100%; min-width: 0; min-height: 38px; padding: 0 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); font: inherit; font-size: 14px; }
+.conj-lista input { grid-column: 2 / -1; }
+@media (max-width: 480px) {
+  .conj-lista li { grid-template-columns: auto minmax(0, 1fr); }
+  .conj-lista select { grid-column: 2 / -1; }
+}
+.conj-rod { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 6px; }
+.conj-rod li { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; }
+.conj-rod .dot { width: 10px; height: 10px; flex: none; border-radius: 50%; background: var(--c); }
+.conj-rod { grid-template-columns: minmax(0, 1fr); }
+.conj-rod li { min-width: 0; }
+.conj-rod .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.conj-rod .st-time { flex: none; }
+.parar-conj .modal-actions { flex-wrap: wrap; justify-content: flex-end; }
+.rel-cj, .fin-cj-nota { display: flex; align-items: flex-start; gap: 6px; margin-top: 8px; }
+.rel-cj .i, .fin-cj-nota .i { width: 15px; height: 15px; flex: none; margin-top: 2px; color: #a16207; }
+.rd-cj { display: flex; align-items: center; gap: 4px; font-size: 12.5px; font-weight: 600; color: #a16207; }
+.rd-cj .i { width: 13px; height: 13px; flex: none; }
+/* Por hora: bolinha amarela com a correntinha nos clientes com hora compartilhada */
+.fin-hora li.tem-cj { display: flex; align-items: flex-start; gap: 8px; }
+.fin-hora li.tem-cj > .fin-hora-row { flex: 1; min-width: 0; }
+.cj-bola { display: grid; place-items: center; flex: none; width: 28px; height: 28px; margin-top: 9px; padding: 0; border: 0; border-radius: 50%; background: #facc15; color: #422006; cursor: pointer; box-shadow: 0 0 0 3px color-mix(in srgb, #facc15 30%, transparent); }
+.cj-bola:hover { background: #eab308; }
+.cj-bola .i { width: 15px; height: 15px; stroke-width: 2.4; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .rd-cj, :root:not([data-theme='light']) .rel-cj .i, :root:not([data-theme='light']) .fin-cj-nota .i { color: #facc15; }
+}
+:root[data-theme='dark'] .rd-cj, :root[data-theme='dark'] .rel-cj .i, :root[data-theme='dark'] .fin-cj-nota .i { color: #facc15; }
+.modal-body.conj [data-conj-n]:disabled { opacity: 0.55; cursor: not-allowed; }
+/* Anotações no celular: o "Novo grupo" do topo mantém o nome (só ícone de pasta não diz o que faz) e as pastas ficam em 2 colunas */
+@media (max-width: 899px) {
+  .journal-head .head-btns .btn.soft { width: auto; padding: 0 14px; }
+  .journal-head .head-btns .btn.soft > span, .journal-head .head-btns .btn.soft .so-largo { display: inline; }
+}
+@media (max-width: 520px) {
+  .journal-head .head-btns .btn.soft .so-largo { display: none; }
+  .journal-head .head-btns .btn.soft .so-curto { display: inline; }
+  .grupos { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 8px; }
+  .grupo { min-height: 100px; padding: 10px 11px; }
+  .grupo-ic { width: 30px; height: 30px; border-radius: 9px; }
+  .grupo-nome { font-size: 14px; }
+  .grupo-info { font-size: 12px; }
+  .grupo-data { font-size: 11.5px; align-items: flex-start; }
+  .grupo-data .i { margin-top: 1px; }
+}

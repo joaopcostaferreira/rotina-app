@@ -728,7 +728,10 @@ function stopTimer(t, ops, fim = Date.now()) {
 // Play: uma coisa de cada vez, então pausa o que estiver rodando e abre uma sessão nova.
 // inicio: "Comecei às…" (padrão agora). Nunca antes do fim da sessão anterior desta tarefa.
 // Se já está rodando, só acerta o começo da sessão aberta.
-function startTimer(t, ops, inicio = Date.now()) {
+// gid: tarefa conjunta. As do mesmo grupo rodam juntas (uma não pausa a outra) e a sessão leva { cj: gid }.
+// Play numa tarefa de uma conjunta que ainda está rodando: ela volta para o grupo.
+function startTimer(t, ops, inicio = Date.now(), gid = null) {
+  if (!gid && t.conjunta && runningTasks().some((o) => o !== t && o.conjunta === t.conjunta)) gid = t.conjunta;
   const ss = t.sessoes || [];
   const aberta = isRunning(t) && ss.length && !ss[ss.length - 1].f ? ss[ss.length - 1] : null;
   const anterior = aberta ? ss[ss.length - 2] : ss[ss.length - 1];
@@ -736,11 +739,16 @@ function startTimer(t, ops, inicio = Date.now()) {
   if (anterior?.f) ini = Math.max(ini, anterior.f);
   // A que estava rodando para no horário em que esta começou (se começou depois dela); senão, agora.
   for (const list of Object.values(S.days))
-    for (const o of list || []) if (o !== t && isRunning(o)) stopTimer(o, ops, ini > o.cronometroInicio ? ini : Date.now());
+    for (const o of list || []) if (o !== t && isRunning(o) && !(gid && o.conjunta === gid)) stopTimer(o, ops, ini > o.cronometroInicio ? ini : Date.now());
   t.cronometroInicio = ini;
+  const data = { cronometroInicio: ini };
   if (aberta) aberta.i = ini;
-  else t.sessoes = [...ss, { i: ini }];
-  ops.push({ type: 'update', col: 'dailyTasks', id: t.id, data: { cronometroInicio: ini, sessoes: t.sessoes } });
+  else {
+    t.sessoes = [...ss, gid ? { i: ini, cj: gid } : { i: ini }];
+    if (gid || t.conjunta) data.conjunta = t.conjunta = gid || null;
+  }
+  data.sessoes = t.sessoes;
+  ops.push({ type: 'update', col: 'dailyTasks', id: t.id, data });
 }
 
 // Muda a hora em que uma tarefa (rodando) começou para `novo` (ms), sem parar o cronômetro.
@@ -823,6 +831,55 @@ function spanTxt(sp) {
 }
 // Cronômetros rodando em qualquer dia já carregado (ex.: começou ontem às 20h e ainda não parou).
 const runningTasks = () => Object.values(S.days).flatMap((l) => (l || []).filter((t) => !t.removido && isRunning(t)));
+
+// Tarefa conjunta: as sessões com o mesmo `cj` rodaram juntas (ex.: 1 h em 5 clientes).
+// Cada trecho em que 2 ou mais rodavam juntas é dividido em partes iguais entre elas (5 → 12 min cada).
+// O relatório e o total do "Por hora" usam a parte dividida (a hora conta uma vez só); o cliente no "Por hora" fica com a hora cheia.
+// Devolve um Map tarefa → { menos (segundos a tirar dela), seg (segundos compartilhados), trechos (por grupo: i, f, seg, com quem) }.
+function partilha() {
+  const grupos = new Map();
+  const agora = Date.now();
+  for (const list of Object.values(S.days))
+    for (const t of list || []) {
+      if (t.removido || !Array.isArray(t.sessoes)) continue;
+      for (const s of t.sessoes) {
+        if (!s?.cj || !s.i) continue;
+        const f = s.f || (isRunning(t) ? agora : 0);
+        if (f <= s.i) continue;
+        if (!grupos.has(s.cj)) grupos.set(s.cj, []);
+        grupos.get(s.cj).push({ t, i: s.i, f });
+      }
+    }
+  const out = new Map();
+  for (const [cj, segs] of grupos) {
+    const pts = [...new Set(segs.flatMap((x) => [x.i, x.f]))].sort((a, b) => a - b);
+    for (let k = 0; k < pts.length - 1; k++) {
+      const a = pts[k];
+      const b = pts[k + 1];
+      const on = [...new Set(segs.filter((x) => x.i <= a && x.f >= b).map((x) => x.t))];
+      if (on.length < 2) continue;
+      const dt = (b - a) / 1000;
+      for (const t of on) {
+        const x = out.get(t) || { menos: 0, seg: 0, trechos: new Map() };
+        x.menos += dt - dt / on.length;
+        x.seg += dt;
+        const tr = x.trechos.get(cj) || { cj, i: a, f: b, seg: 0, com: new Set() };
+        tr.i = Math.min(tr.i, a);
+        tr.f = Math.max(tr.f, b);
+        tr.seg += dt;
+        for (const o of on) if (o !== t) tr.com.add(o);
+        x.trechos.set(cj, tr);
+        out.set(t, x);
+      }
+    }
+  }
+  return out;
+}
+// Tempo da tarefa no relatório: o trecho compartilhado entra dividido.
+const tempoReal = (t, P) => Math.max(0, elapsed(t) - (P.get(t)?.menos || 0));
+const sumReal = (list, P) => list.reduce((a, t) => a + tempoReal(t, P), 0);
+// Nome curto de quem rodou junto: o cliente, o item da lista ou o nome da tarefa.
+const nomeCurto = (t) => cliById(t.clienteId)?.nome || itemOf(t)?.nome || t.servico || t.titulo || '';
 // Tarefas de até 3 dias antes que atravessaram a meia-noite e ainda tomam parte de `date`.
 function carryOver(date) {
   const out = [];
@@ -836,6 +893,11 @@ function carryOver(date) {
 }
 const pararBtn = (t, cls = '') =>
   `<button type="button" class="btn primary parar ${cls}" data-action="parar" data-id="${t.id}" data-date="${t.data}" title="Parar: ${esc(t.titulo)}">${icon('stop')}<span>Parar</span></button>`;
+// Botão do topo: uma tarefa rodando → "Parar" dela; tarefa conjunta (várias rodando) → "Parar (3)", que cuida de todas.
+const pararTopo = (rod, cls = '') =>
+  rod.length > 1
+    ? `<button type="button" class="btn primary parar ${cls}" data-action="parar-conj" title="Parar as ${rod.length} tarefas que estão rodando juntas">${icon('stop')}<span>Parar (${rod.length})</span></button>`
+    : pararBtn(rod[0], cls);
 
 // Nome na tela: sempre a categoria na frente, uma bolinha e o que é.
 // Ex.: "Cursos • Aula de inglês", "Cursos • Fotografia", "Trabalho • Ronald - Edição de vídeo", "Religião • Igreja".
@@ -888,7 +950,7 @@ const xBtn = (t) =>
       aria-pressed="${!!t.naoFeito}" aria-label="${t.naoFeito ? 'Desfazer não feito' : 'Marcar como não feito'}: ${esc(t.titulo)}" title="${t.naoFeito ? 'Desfazer não feito' : 'Não fiz'}">${icon('x')}</button>`;
 
 const timeTotal = (list) => {
-  const s = sumTime(list);
+  const s = sumReal(list, partilha()); // tarefa conjunta conta uma vez
   return s >= 60 ? `<span class="time-total" title="Tempo registrado">${icon('cronometro')}${U.fmtDur(s)}</span>` : '';
 };
 
@@ -1073,7 +1135,7 @@ function viewPainel() {
     <div><p class="eyebrow">${esc(U.fmtDiaLongo(today))} · ${clockHTML()}</p><h1>${saud}, ${esc(firstName())}</h1></div>
     <div class="head-btns">
       <button type="button" class="btn soft" data-action="new-daily" data-date="${today}">${icon('plus')}<span>Tarefa</span></button>
-      ${rodando.length ? pararBtn(rodando[0]) : `<button type="button" class="btn primary" data-action="start-pick">${icon('play')}<span>Iniciar</span></button>`}
+      ${rodando.length ? pararTopo(rodando) : `<button type="button" class="btn primary" data-action="start-pick">${icon('play')}<span>Iniciar</span></button>`}
     </div>
   </header>
   <div class="dash">
@@ -1083,7 +1145,7 @@ function viewPainel() {
         <h2>${p.done} de ${p.total} concluídas</h2>
         <p class="muted">${msg}</p>
         ${leg ? `<p class="ring-leg">${leg}</p>` : ''}
-        ${sumTime(v) >= 60 ? `<p class="muted sm hero-time">${icon('cronometro')}Tempo registrado hoje: <strong>${U.fmtDur(sumTime(v))}</strong> · <a href="#/relatorios">ver relatórios</a></p>` : ''}
+        ${sumReal(v, partilha()) >= 60 ? `<p class="muted sm hero-time">${icon('cronometro')}Tempo registrado hoje: <strong>${U.fmtDur(sumReal(v, partilha()))}</strong> · <a href="#/relatorios">ver relatórios</a></p>` : ''}
         <button type="button" class="btn soft sm" data-action="dia-abrir" data-date="${today}">${icon('horarios')}Abrir o dia</button>
       </div>
     </section>
@@ -1179,7 +1241,7 @@ function viewHoje() {
   const head = `<header class="page-head">${dayNav(S.date)}
     <div class="head-btns">
       <button type="button" class="btn ${S.date === today ? 'soft' : 'primary'}" data-action="new-daily" data-date="${S.date}">${icon('plus')}<span>Tarefa</span></button>
-      ${S.date === today ? (rodando.length ? pararBtn(rodando[0]) : `<button type="button" class="btn primary" data-action="start-pick">${icon('play')}<span>Iniciar</span></button>`) : ''}
+      ${S.date === today ? (rodando.length ? pararTopo(rodando) : `<button type="button" class="btn primary" data-action="start-pick">${icon('play')}<span>Iniciar</span></button>`) : ''}
     </div></header>`;
   if (!tasks) return head + loading();
   // Os dias de antes: uma tarefa que começou ontem e passou da meia-noite aparece aqui também.
@@ -1308,7 +1370,7 @@ function viewHoje() {
     isToday && now >= start && now <= end
       ? `<div class="now-line" style="top:${y(now)}px"><span>${U.fromMin(now)}</span></div>`
       : '';
-  const tempo = sumTime(v);
+  const tempo = sumReal(v, partilha()); // tarefa conjunta conta uma vez
   const perdido = sumDesperdicio(v);
   const resumo = [...vindas.map(({ t }) => ({ t, vinda: true })), ...v.map((t) => ({ t }))].sort((a, b) => {
     const x = spanOf(a.t, true);
@@ -1373,7 +1435,7 @@ function viewCalendario() {
     const v = visible(tasks).sort((a, b) => (spanOf(a, true)?.s ?? 99_999) - (spanOf(b, true)?.s ?? 99_999) || U.byHorarioTitulo(a, b));
     const removed = tasks.filter((t) => t.removido);
     const pp = progress(tasks);
-    const tt = sumTime(v);
+    const tt = sumReal(v, partilha());
     panel = `
       ${v.length ? `<p class="rs-tot"><span class="ok">${icon('check')}${pp.done} de ${pp.total} feita${pp.done === 1 ? '' : 's'}</span>${pp.nao ? `<span class="nf">${icon('x')}${pp.nao} não feita${pp.nao === 1 ? '' : 's'}</span>` : ''}${tt >= 60 ? `<span>${icon('cronometro')}${U.fmtDur(tt)}</span>` : ''}</p>` : ''}
       ${v.length ? `<ul class="tasks">${v.map((t) => taskRow(t, { showCat: true })).join('')}</ul>` : '<p class="muted day-empty">Nenhuma tarefa neste dia.</p>'}
@@ -1414,7 +1476,7 @@ function viewCalendario() {
         ${
           S.calSel === today
             ? runningTasks().length
-              ? pararBtn(runningTasks()[0], 'sm')
+              ? pararTopo(runningTasks(), 'sm')
               : `<button type="button" class="btn primary sm" data-action="start-pick">${icon('play')}<span>Iniciar</span></button>`
             : ''
         }
@@ -2054,7 +2116,7 @@ function openStart({ cli, cat, item, bloco, dia } = {}) {
         ? clis.map((x) => `<button type="button" class="pick" data-action="start-pick" data-cli="${x.id}" data-bloco="${bloco || ''}" data-dia="${dia}"><i class="dot" style="--c:${k.cor}"></i>${esc(x.nome)}</button>`).join('')
         : itensOf(k).map((x) => `<button type="button" class="pick" data-action="start-pick" data-cat="${k.id}" data-item="${x.id}" data-bloco="${bloco || ''}" data-dia="${dia}"><i class="dot" style="--c:${k.cor}"></i>${esc(x.nome)}</button>`).join('');
       openModal(`<div class="modal-body start">
-        <header class="modal-head">${back}<h2>${esc(k.nome)}</h2>${fechar}</header>
+        <header class="modal-head">${back}<h2>${esc(k.nome)}</h2>${conjBtn(k, bloco, dia)}${fechar}</header>
         <h3 class="pick-title">${isWork(k.id) ? 'Qual cliente?' : 'Qual?'}</h3>
         ${btns ? grid(btns) : '<p class="muted">Nenhum cliente ativo. Cadastre em Clientes.</p>'}
       </div>`);
@@ -2063,7 +2125,7 @@ function openStart({ cli, cat, item, bloco, dia } = {}) {
     // Categoria sem lista (ex.: Religião, Saúde): o que vai fazer? Os nomes usados antes viram botões.
     const sug = (k.sugestoes || []).filter(Boolean);
     openModal(`<div class="modal-body start" data-start-cat="${k.id}" data-start-bloco="${bloco || ''}" data-start-dia="${dia}">
-      <header class="modal-head">${back}<h2>${esc(k.nome)}</h2>${fechar}</header>
+      <header class="modal-head">${back}<h2>${esc(k.nome)}</h2>${conjBtn(k, bloco, dia)}${fechar}</header>
       <h3 class="pick-title">O que você vai fazer?</h3>
       ${sug.length ? grid(sug.map((x) => `<button type="button" class="pick" data-action="start-go" data-serv="${esc(x)}">${icon('play')}${esc(x)}</button>`).join('')) : ''}
       <form class="pick-new" data-form="start-livre">
@@ -2093,8 +2155,9 @@ function askComecei(p) {
   const c = cliById(t ? t.clienteId : p.cliId);
   const k = catById(p.catId);
   const it = itensOf(k).find((x) => x.id === p.itemId);
-  const nome = t ? t.titulo : c ? [p.servico || c.nome, p.pessoa].filter(Boolean).join(' · ') : [it?.nome, p.servico].filter(Boolean).join(' · ') || k?.nome || '';
-  const sub = t ? taskSub(t) : c && p.servico ? c.nome : !it && p.servico ? k?.nome || '' : '';
+  const conj = Array.isArray(p.conj) && p.conj.length ? p.conj : null;
+  const nome = conj ? `Tarefa conjunta · ${conj.length}` : t ? t.titulo : c ? [p.servico || c.nome, p.pessoa].filter(Boolean).join(' · ') : [it?.nome, p.servico].filter(Boolean).join(' · ') || k?.nome || '';
+  const sub = conj ? conjNomes(conj) : t ? taskSub(t) : c && p.servico ? c.nome : !it && p.servico ? k?.nome || '' : '';
   const voltar = t ? '' : c ? `data-cli="${c.id}"` : `data-cat="${p.catId || ''}" data-item="${p.itemId || ''}"`;
   // Dia em que a tarefa fica (o da tarefa ou do bloco; sem nada, hoje). Dia passado: a hora não vem com a de agora.
   const dia = t?.data || p.dia || U.todayStr();
@@ -2105,21 +2168,41 @@ function askComecei(p) {
   const agora = passado ? marcado : U.fromMin(U.nowMin());
   openModal(`<form class="modal-body start comecei" data-form="comecei" data-p="${esc(JSON.stringify(p))}">
     <header class="modal-head">
-      ${t ? '' : `<button type="button" class="icon-btn" data-action="start-pick" ${voltar} data-bloco="${esc(p.bloco || '')}" aria-label="Voltar">${icon('left')}</button>`}
+      ${
+        conj
+          ? `<button type="button" class="icon-btn" data-action="conj-voltar" data-passo="${isWork(k?.id) || (itensOf(k).length && subsOf(k).length) ? 'serv' : 'sel'}" aria-label="Voltar">${icon('left')}</button>`
+          : t
+            ? ''
+            : `<button type="button" class="icon-btn" data-action="start-pick" ${voltar} data-bloco="${esc(p.bloco || '')}" aria-label="Voltar">${icon('left')}</button>`
+      }
       <h2>${esc(nome)}</h2>
       <button type="button" class="icon-btn" data-action="close-modal" aria-label="Fechar">${icon('x')}</button></header>
     ${sub ? `<p class="muted sm comecei-sub">${esc(sub)}</p>` : ''}
     ${passado ? `<p class="comecei-dia">${icon('calendario')}Começou em <b>${esc(U.fmtDiaLongo(dia))}</b></p>` : ''}
     <label class="comecei-campo"><span>Comecei:</span><input type="time" name="ini" data-comecei value="${esc(agora)}" aria-label="Horário em que começou"></label>
     ${marcado ? `<button type="button" class="btn ghost sm comecei-marcado" data-action="comecei-hora" data-hora="${esc(marcado)}">Comecei às ${esc(marcado)} (horário da tarefa)</button>` : ''}
-    <p class="muted sm">${passado ? 'Coloque a hora em que começou nesse dia.' : 'Já vem com a hora de agora. Se começou antes, mude.'} O fim fica em aberto: o cronômetro vai rodando.</p>
+    <p class="muted sm">${passado ? 'Coloque a hora em que começou nesse dia.' : 'Já vem com a hora de agora. Se começou antes, mude.'} O fim fica em aberto: ${conj ? 'os cronômetros vão rodando juntos.' : 'o cronômetro vai rodando.'}</p>
     <footer class="modal-actions">
       <button type="submit" class="btn primary comecei-btn" data-comecei-btn>${icon('play')}<span>Iniciar</span></button>
     </footer>
   </form>`);
 }
 
-async function startTask({ cliId, catId, itemId, servico = '', pessoa = '', bloco = '', inicio = null, fim = null, dia = '' }) {
+async function startTask(p) {
+  if (Array.isArray(p.conj) && p.conj.length) return startConjunta(p);
+  const { inicio = null, fim = null } = p;
+  const ops = [];
+  const t = await preparaTarefa(p, ops);
+  if (fim && inicio) return feitoEntre(t, inicio, fim, ops);
+  if (!isRunning(t) || inicio) startTimer(t, ops, inicio || Date.now());
+  closeModal();
+  render();
+  persist(db.batch(ops));
+  toast(`Cronômetro ligado${inicio ? ` desde ${hhmm(t.cronometroInicio)}` : ''}: ${nomeTxt(t)}`);
+}
+
+// Acha (ou cria) a tarefa do dia para o cliente/curso/categoria e o serviço. As mudanças vão em ops.
+async function preparaTarefa({ cliId, catId, itemId, servico = '', pessoa = '', bloco = '', inicio = null, fim = null, dia = '' }, ops) {
   const today = dia && inicio ? dia : U.todayStr(); // dia da tarefa (outro dia só com a hora de início dita)
   const list = await ensureDay(today);
   const c = cliById(cliId);
@@ -2131,7 +2214,6 @@ async function startTask({ cliId, catId, itemId, servico = '', pessoa = '', bloc
     ? [servico || c.nome, pessoa].filter(Boolean).join(' · ')
     : [it?.nome, servico].filter(Boolean).join(' · ') || catById(categoriaId)?.nome || 'Tarefa';
   const livre = !c && !it; // categoria sem lista (ex.: Religião → Igreja)
-  const ops = [];
   // Mesmo cliente/curso + mesmo serviço já aberto hoje: continua a mesma tarefa.
   let t = visible(list).find(
     (x) =>
@@ -2182,12 +2264,235 @@ async function startTask({ cliId, catId, itemId, servico = '', pessoa = '', bloc
     if (pessoa && !(c.pessoas || []).some((p) => norm(p) === norm(pessoa))) patch.pessoas = c.pessoas = [pessoa, ...(c.pessoas || [])].slice(0, 60);
     if (Object.keys(patch).length) ops.push({ type: 'update', col: 'clients', id: c.id, data: patch });
   }
-  if (fim && inicio) return feitoEntre(t, inicio, fim, ops);
-  if (!isRunning(t) || inicio) startTimer(t, ops, inicio || Date.now());
+  return t;
+}
+
+// ---------------------------------------------------------------------------
+// Tarefa conjunta: mais de um cliente (ou item, ou coisa da categoria) ao mesmo tempo.
+// Escolhe os vários → o que vai fazer em cada um → "Comecei:" → todos os cronômetros ligam juntos.
+// O estado das escolhas fica em S.conj enquanto a janela está aberta.
+// ---------------------------------------------------------------------------
+
+const conjBtn = (k, bloco, dia, on = false) =>
+  `<button type="button" class="btn ${on ? 'primary' : 'soft'} sm conj-btn" data-action="${on ? 'start-pick' : 'conj-abrir'}" data-cat="${k.id}" data-bloco="${esc(bloco || '')}" data-dia="${esc(dia || '')}" aria-pressed="${on}" title="${on ? 'Voltar a escolher um só' : 'Mais de um ao mesmo tempo'}">${icon('corrente')}<span><span class="so-largo">Tarefa conjunta</span><span class="so-curto">Conjunta</span></span></button>`;
+
+// "Ronald (Edição) · Orkana (Design)"
+const conjNomes = (conj) =>
+  conj
+    .map((e) => {
+      const c = cliById(e.cliId);
+      const it = itensOf(catById(e.catId)).find((x) => x.id === e.itemId);
+      const n = c ? c.nome : it ? it.nome : '';
+      const serv = [e.servico, e.pessoa].filter(Boolean).join(' · ');
+      return n ? (serv ? `${n} (${serv})` : n) : serv;
+    })
+    .filter(Boolean)
+    .join(' · ');
+
+// As opções da categoria: clientes (Trabalho), itens da lista ou os nomes já usados (categoria sem lista).
+function conjOpcoes(k) {
+  if (isWork(k.id)) return startClients().map((c) => ({ id: c.id, nome: c.nome }));
+  if (itensOf(k).length) return itensOf(k).map((x) => ({ id: x.id, nome: x.nome }));
+  return (k.sugestoes || []).filter(Boolean).map((x) => ({ id: x, nome: x }));
+}
+const conjLivre = (k) => !isWork(k.id) && !itensOf(k).length;
+const conjSeguirTxt = (k, n) => (n < 2 ? 'Marque 2 ou mais' : conjLivre(k) ? `Iniciar ${n} juntos` : `Continuar com ${n}`);
+
+// 1º passo: marcar os vários.
+function openConj() {
+  const C = S.conj;
+  const k = catById(C?.cat);
+  if (!k) return openStart();
+  const opts = conjOpcoes(k);
+  C.sel = C.sel.filter((id) => opts.some((o) => o.id === id));
+  const sel = new Set(C.sel);
+  const livre = conjLivre(k);
+  openModal(`<div class="modal-body start conj" data-conj-cat="${k.id}">
+    <header class="modal-head"><button type="button" class="icon-btn" data-action="start-pick" data-bloco="${esc(C.bloco)}" data-dia="${esc(C.dia)}" aria-label="Voltar">${icon('left')}</button>
+      <h2>${esc(k.nome)}</h2>${conjBtn(k, C.bloco, C.dia, true)}
+      <button type="button" class="icon-btn" data-action="close-modal" aria-label="Fechar">${icon('x')}</button></header>
+    <h3 class="pick-title">${isWork(k.id) ? 'Quais clientes?' : 'Quais?'} <em>marque 2 ou mais · rodam juntos</em></h3>
+    ${
+      opts.length
+        ? `<div class="pick-grid">${opts
+            .map(
+              (o) => `<button type="button" class="pick conj-pick${sel.has(o.id) ? ' on' : ''}" data-action="conj-tog" data-id="${esc(o.id)}" aria-pressed="${sel.has(o.id)}"><i class="caixa">${icon('check')}</i>${esc(o.nome)}</button>`,
+            )
+            .join('')}</div>`
+        : `<p class="muted sm">${isWork(k.id) ? 'Nenhum cliente ativo.' : 'Escreva abaixo o que vai fazer.'}</p>`
+    }
+    ${
+      livre
+        ? `<form class="pick-new" data-form="conj-livre">
+        <input name="nome" maxlength="60" autocomplete="off" placeholder="Outra coisa">
+        <button type="submit" class="btn soft">${icon('plus')}Adicionar</button>
+      </form>`
+        : ''
+    }
+    <footer class="modal-actions">
+      <button type="button" class="btn primary full" data-action="conj-seguir" data-conj-n ${C.sel.length < 2 ? 'disabled' : ''}>${icon(livre ? 'play' : 'right')}<span>${conjSeguirTxt(k, C.sel.length)}</span></button>
+    </footer>
+  </div>`);
+}
+
+// 2º passo: o que vai fazer em cada um (lista com o nome de cada e o serviço dele).
+function openConjServ() {
+  const C = S.conj;
+  const k = catById(C?.cat);
+  if (!k) return openStart();
+  const work = isWork(k.id);
+  const linhas = C.sel.map((id) => (work ? cliById(id) : itensOf(k).find((x) => x.id === id))).filter(Boolean);
+  if (linhas.length < 2) return openConj();
+  const servsDe = (x) => (work ? servicosOf(x) : subsOf(k));
+  // "Para todos": os serviços dos escolhidos, os que mais se repetem primeiro.
+  const cont = new Map();
+  linhas.forEach((x) => servsDe(x).forEach((s) => cont.set(s, (cont.get(s) || 0) + 1)));
+  const todos = [...cont.keys()].sort((a, b) => cont.get(b) - cont.get(a)).slice(0, 12);
+  const opt = (v, txt, on) => `<option value="${esc(v)}"${on ? ' selected' : ''}>${esc(txt)}</option>`;
+  const row = (x) => {
+    const atual = C.serv[x.id] || '';
+    const lista = servsDe(x);
+    const extra = atual && !lista.includes(atual) ? opt(atual, atual, true) : '';
+    return `<li data-conj-li="${esc(x.id)}"><i class="dot" style="--c:${k.cor}"></i>
+      <span class="conj-nome">${esc(x.nome)}</span>
+      <select data-conj-sel="${esc(x.id)}" aria-label="O que vai fazer em ${esc(x.nome)}">
+        ${opt('', work ? 'Escolher…' : 'Só iniciar', !atual)}${lista.map((s) => opt(s, s, s === atual)).join('')}${extra}${work ? opt('__novo', 'Outro…', false) : ''}
+      </select>
+      ${work ? `<input data-conj-novo maxlength="60" autocomplete="off" placeholder="Qual serviço?" hidden aria-label="Outro serviço para ${esc(x.nome)}">` : ''}
+      ${work && x.pedeNome ? `<input data-conj-pessoa maxlength="80" autocomplete="off" placeholder="Nome da pessoa" value="${esc(C.pes[x.id] || '')}" aria-label="Nome da pessoa em ${esc(x.nome)}">` : ''}
+    </li>`;
+  };
+  openModal(`<div class="modal-body start conj" data-conj-serv>
+    <header class="modal-head"><button type="button" class="icon-btn" data-action="conj-voltar" data-passo="sel" aria-label="Voltar">${icon('left')}</button>
+      <h2>${icon('corrente')}Tarefa conjunta</h2>
+      <button type="button" class="icon-btn" data-action="close-modal" aria-label="Fechar">${icon('x')}</button></header>
+    <p class="muted sm">${linhas.length} ${work ? 'clientes' : 'itens'} ao mesmo tempo. Marque o que vai fazer em cada um.</p>
+    ${
+      todos.length || work
+        ? `<div class="conj-todos"><h3 class="pick-title">Para todos ${work ? '' : '<em>opcional</em>'}</h3>
+      ${todos.length ? `<div class="conj-chips">${todos.map((s) => `<button type="button" class="conj-chip" data-action="conj-todos" data-serv="${esc(s)}">${esc(s)}</button>`).join('')}</div>` : ''}
+      ${
+        work
+          ? `<form class="pick-new" data-form="conj-todos">
+        <input name="servico" maxlength="60" autocomplete="off" placeholder="${todos.length ? 'Outro serviço para todos' : 'Serviço para todos (ex.: Edição de vídeo)'}">
+        <button type="submit" class="btn soft">Usar em todos</button>
+      </form>`
+          : ''
+      }
+    </div>`
+        : ''
+    }
+    <h3 class="pick-title">Em cada um</h3>
+    <ul class="conj-lista">${linhas.map(row).join('')}</ul>
+    <footer class="modal-actions">
+      <button type="button" class="btn primary full" data-action="conj-ir">${icon('right')}<span>Continuar com ${linhas.length}</span></button>
+    </footer>
+  </div>`);
+}
+
+// Lê a lista do 2º passo para S.conj. Com conferir, avisa o que falta e devolve as escolhas (ou null).
+function leConjServ(conferir) {
+  const C = S.conj;
+  const k = catById(C?.cat);
+  if (!k) return null;
+  const work = isWork(k.id);
+  const out = [];
+  for (const li of modal.querySelectorAll('[data-conj-li]')) {
+    const id = li.dataset.conjLi;
+    const sel = li.querySelector('[data-conj-sel]');
+    const novo = li.querySelector('[data-conj-novo]');
+    const pes = li.querySelector('[data-conj-pessoa]');
+    const v = (sel.value === '__novo' ? novo?.value || '' : sel.value).trim();
+    C.serv[id] = v;
+    if (pes) C.pes[id] = pes.value.trim();
+    if (!conferir) continue;
+    const nome = li.querySelector('.conj-nome')?.textContent || '';
+    if (work && !v) {
+      (sel.value === '__novo' ? novo : sel).focus();
+      toast(`Escolha o que vai fazer em ${nome}.`);
+      return null;
+    }
+    if (pes && !pes.value.trim()) {
+      pes.focus();
+      toast(`Escreva o nome da pessoa em ${nome}.`);
+      return null;
+    }
+    out.push(work ? { cliId: id, servico: v, pessoa: pes?.value.trim() || '' } : { catId: k.id, itemId: id, servico: v });
+  }
+  return out;
+}
+
+// Põe o mesmo serviço em todos (o que o cliente ainda não tinha entra na lista dele).
+function conjTodos(serv) {
+  serv = serv.trim();
+  if (!serv) return;
+  for (const sel of modal.querySelectorAll('[data-conj-sel]')) {
+    let o = [...sel.options].find((x) => x.value === serv);
+    if (!o) {
+      o = new Option(serv, serv);
+      const novo = [...sel.options].find((x) => x.value === '__novo');
+      sel.insertBefore(o, novo || null);
+    }
+    sel.value = serv;
+    const inp = sel.closest('li')?.querySelector('[data-conj-novo]');
+    if (inp) inp.hidden = true;
+  }
+}
+
+function conjParaComecei() {
+  const C = S.conj;
+  const k = catById(C?.cat);
+  if (!k) return openStart();
+  if (conjLivre(k)) return askComecei({ conj: C.sel.map((nome) => ({ catId: k.id, servico: nome })), catId: k.id, bloco: C.bloco, dia: C.dia });
+  if (!isWork(k.id) && !subsOf(k).length) return askComecei({ conj: C.sel.map((id) => ({ catId: k.id, itemId: id, servico: '' })), catId: k.id, bloco: C.bloco, dia: C.dia });
+  return openConjServ();
+}
+
+// Cria (ou continua) uma tarefa para cada escolhido e liga os cronômetros juntos (ou registra o que já terminou).
+async function startConjunta({ conj, inicio = null, fim = null, dia = '', bloco = '' }) {
+  const ops = [];
+  const ts = [];
+  for (const [n, e] of conj.entries()) {
+    if (!e || typeof e !== 'object') continue;
+    const t = await preparaTarefa({ cliId: e.cliId, catId: e.catId, itemId: e.itemId, servico: String(e.servico || ''), pessoa: String(e.pessoa || ''), dia, inicio, fim, bloco: n ? '' : bloco }, ops);
+    if (t && !ts.includes(t)) ts.push(t);
+  }
+  if (!ts.length) return closeModal();
+  const gid = U.newId();
+  S.conj = null;
+  if (fim && inicio) {
+    ts.forEach((t, n) => feitoEntre(t, inicio, fim, n ? [] : ops, gid));
+    return toast(`Concluídas juntas: ${ts.length} tarefas · ${U.fmtDur((fim - inicio) / 1000)}.`);
+  }
+  const ini = Math.min(inicio || Date.now(), Date.now());
+  for (const t of ts) {
+    if (isRunning(t) && t.conjunta !== gid) stopTimer(t, ops, ini > t.cronometroInicio ? ini : Date.now());
+    startTimer(t, ops, ini, gid);
+  }
   closeModal();
   render();
   persist(db.batch(ops));
-  toast(`Cronômetro ligado${inicio ? ` desde ${hhmm(t.cronometroInicio)}` : ''}: ${nomeTxt(t)}`);
+  toast(`Tarefa conjunta: ${ts.length} cronômetros ligados juntos${inicio ? ` desde ${hhmm(ini)}` : ''}.`);
+}
+
+// "Parar (3)" no topo: pausa todas ou conclui todas de uma vez.
+function openPararConj() {
+  const rod = runningTasks();
+  if (rod.length < 2) return rod[0] ? ACTIONS.parar({ id: rod[0].id, date: rod[0].data }) : render();
+  openModal(`<div class="modal-body parar-conj">
+    ${modalHead(`${icon('corrente')}${rod.length} tarefas rodando juntas`)}
+    <ul class="conj-rod">${rod
+      .map(
+        (t) => `<li style="--c:${colorOf(t)}"><i class="dot"></i><span class="grow"><strong>${esc(nomeCurto(t))}</strong>${t.servico && t.servico !== nomeCurto(t) ? ` <span class="muted">· ${esc(t.servico)}</span>` : ''}</span>
+        <span class="st-time on" ${liveAttrs(t)}>${U.fmtRelogio(elapsed(t))}</span></li>`,
+      )
+      .join('')}</ul>
+    <p class="muted sm">Para parar só uma, use o botão de pausa dela na lista do dia.</p>
+    <footer class="modal-actions">
+      <button type="button" class="btn soft" data-action="conj-pausar">${icon('pause')}Só pausar todas</button>
+      <button type="button" class="btn primary" data-action="conj-concluir">${icon('check')}Concluir todas</button>
+    </footer>
+  </div>`);
 }
 
 // Depois de play/pausa/concluir, atualiza o painel da tarefa se ele estiver aberto.
@@ -2331,9 +2636,11 @@ function donutHTML(id, items, total, clica = false) {
   const C = 100;
   const pt = (rad, a) => `${(C + rad * Math.sin(a)).toFixed(2)} ${(C - rad * Math.cos(a)).toFixed(2)}`;
   let a0 = 0;
+  // A fatia também abre os dias, igual ao nome na legenda (a legenda é que fica no Tab do teclado).
+  const abreFatia = (x) => (clica && x.key !== '_outros' ? ` data-action="rel-dias" data-ch="${id}" data-key="${esc(x.key)}"` : '');
   const paths = items
     .map((x) => {
-      const attrs = `data-rk="${esc(`${id}:${x.key}`)}" fill="${esc(x.cor)}"`;
+      const attrs = `data-rk="${esc(`${id}:${x.key}`)}" fill="${esc(x.cor)}"${abreFatia(x)}`;
       if (items.length === 1) {
         return `<path ${attrs} fill-rule="evenodd" d="M ${pt(R, 0)} A ${R} ${R} 0 1 1 ${pt(R, Math.PI)} A ${R} ${R} 0 1 1 ${pt(R, 0)} Z M ${pt(r, 0)} A ${r} ${r} 0 1 0 ${pt(r, Math.PI)} A ${r} ${r} 0 1 0 ${pt(r, 0)} Z"><title>${esc(tipOf(x))}</title></path>`;
       }
@@ -2391,15 +2698,17 @@ function viewRelatorios() {
 
   if (!ensureRange(from, to)) return head + loading();
 
+  // Tarefa conjunta: a hora em que vários rodaram juntos conta uma vez, dividida entre eles.
+  const P = partilha();
   const tasks = [];
   const porDia = [];
   for (let d = from; d <= to; d = U.addDays(d, 1)) {
     const v = visible(S.days[d] || []);
     tasks.push(...v);
-    porDia.push({ d, sec: sumTime(v) });
+    porDia.push({ d, sec: sumReal(v, P) });
   }
   const timed = tasks.filter((t) => elapsed(t) >= 1);
-  const total = sumTime(timed);
+  const total = sumReal(timed, P);
   const naoFeitas = tasks.filter((t) => t.naoFeito);
   const perdido = sumDesperdicio(naoFeitas);
   const nfCard = naoFeitoCard(naoFeitas, perdido);
@@ -2421,7 +2730,7 @@ function viewRelatorios() {
     const c = contaComo(t).cat;
     const key = c ? c.id : '_sem';
     const x = cats.get(key) || { key, label: c ? c.nome : 'Sem categoria', cor: c ? c.cor : SEM_COR, sec: 0 };
-    x.sec += elapsed(t);
+    x.sec += tempoReal(t, P);
     cats.set(key, x);
   }
 
@@ -2429,13 +2738,14 @@ function viewRelatorios() {
   const wid = workCatId();
   const wnome = esc(catById(wid)?.nome || 'Trabalho');
   const work = timed.filter((t) => wid && t.categoriaId === wid);
-  const workTotal = sumTime(work);
+  const workTotal = sumReal(work, P);
+  const temConj = work.some((t) => P.has(t));
   const clis = new Map();
   for (const t of work) {
     const c = cliById(t.clienteId);
     const key = c ? c.id : '_sem';
     const x = clis.get(key) || { key, label: c ? c.nome : 'Sem cliente', cor: c ? cliColor(c.id) : SEM_COR, sec: 0 };
-    x.sec += elapsed(t);
+    x.sec += tempoReal(t, P);
     clis.set(key, x);
   }
 
@@ -2480,7 +2790,8 @@ function viewRelatorios() {
       <h2 class="card-title">${icon('clientes')}Por cliente <small class="muted">(${wnome} · toque para ver os dias)</small></h2>
       ${
         workTotal >= 60
-          ? donutHTML('cli', slices(clis, workTotal), workTotal, true)
+          ? donutHTML('cli', slices(clis, workTotal), workTotal, true) +
+            (temConj ? `<p class="muted sm rel-cj">${icon('corrente')}Tarefa conjunta: o tempo em que vários clientes rodaram juntos entra dividido entre eles.</p>` : '')
           : `<p class="muted sm">Nenhum tempo em ${wnome} neste período. Ligue o cronômetro nas tarefas com cliente para ver a divisão aqui.</p>`
       }
     </section>`;
@@ -2490,14 +2801,14 @@ function viewRelatorios() {
     .filter((k) => allItens(k).length)
     .map((k) => {
       const its = timed.filter((t) => contaComo(t).cat?.id === k.id);
-      const tot = sumTime(its);
+      const tot = sumReal(its, P);
       if (tot < 60) return '';
       const m = new Map();
       its.forEach((t) => {
         const it = contaComo(t).item;
         const key = it ? it.id : '_sem';
         const x = m.get(key) || { key, label: it ? it.nome : 'Sem escolher', cor: it ? `var(--serie-${(allItens(k).indexOf(it) % MAX_CORES_CLI) + 1})` : SEM_COR, sec: 0 };
-        x.sec += elapsed(t);
+        x.sec += tempoReal(t, P);
         m.set(key, x);
       });
       return `<section class="card rel-card">
@@ -2541,11 +2852,16 @@ function openRelDias(ch, key) {
   let titulo = '';
   let cor = SEM_COR;
   const unicos = (l) => [...new Set(l.filter(Boolean))].join(' · ');
+  const P = partilha();
   const porTarefa = (pred, det) => {
     for (let d = ult; d >= from; d = U.addDays(d, -1)) {
       const ts = visible(S.days[d] || []).filter((t) => elapsed(t) >= 1 && pred(t));
-      const sec = sumTime(ts);
-      if (sec >= 60) linhas.push({ d, sec, det: unicos(ts.map(det)) });
+      const sec = sumReal(ts, P);
+      if (sec < 60) continue;
+      // Tarefa conjunta: quanto foi junto e com quem (aqui entra só a parte dividida).
+      const cj = ts.reduce((a, t) => a + (P.get(t)?.seg || 0), 0);
+      const com = new Set(ts.flatMap((t) => [...(P.get(t)?.trechos.values() || [])].flatMap((tr) => [...tr.com].map(nomeCurto))));
+      linhas.push({ d, sec, det: unicos(ts.map(det)), cj: cj >= 60 ? { seg: cj, com: [...com].filter(Boolean) } : null });
     }
   };
   if (ch === 'cli') {
@@ -2597,7 +2913,9 @@ function openRelDias(ch, key) {
       linhas.length
         ? `<ul class="rd-lista">${linhas
             .map(
-              (x) => `<li><div class="rd-txt"><strong>${esc(U.fmtDiaCurto(x.d))}</strong>${x.det ? `<small class="muted">${esc(x.det)}</small>` : ''}</div>
+              (x) => `<li><div class="rd-txt"><strong>${esc(U.fmtDiaCurto(x.d))}</strong>${x.det ? `<small class="muted">${esc(x.det)}</small>` : ''}${
+                x.cj ? `<small class="rd-cj">${icon('corrente')}${U.fmtDur(x.cj.seg)} junto com ${esc(x.cj.com.join(', ') || 'outras')} (entra dividido)</small>` : ''
+              }</div>
               <span class="rd-h">${U.fmtDur(x.sec)}</span>
               <button type="button" class="btn ghost sm" data-action="dia-abrir" data-date="${x.d}">Ir para o dia</button></li>`,
             )
@@ -3879,10 +4197,10 @@ async function depoisDeFeito(t, antes = null) {
 }
 
 // Registra que a tarefa foi feita de i até f (ms) e conclui.
-function feitoEntre(t, i, f, ops = []) {
+function feitoEntre(t, i, f, ops = [], cj = null) {
   const antes = t.cronometroInicio || (t.sessoes || []).some((x) => x.i) ? null : planoDe(t);
   if (isRunning(t)) stopTimer(t, ops);
-  t.sessoes = [...(t.sessoes || []).filter((x) => x.i), { i, f, manual: true }];
+  t.sessoes = [...(t.sessoes || []).filter((x) => x.i), { i, f, manual: true, ...(cj ? { cj } : {}) }];
   t.tempoGasto = Math.round((t.tempoGasto || 0) + (f - i) / 1000);
   const extra = { sessoes: t.sessoes, tempoGasto: t.tempoGasto, cronometroInicio: null };
   const sp = spanOf(t);
@@ -4143,6 +4461,27 @@ const FORMS = {
       return feitoEntre(t, ini, fim);
     }
     return startTask({ ...p, inicio: ini, fim });
+  },
+
+  // Tarefa conjunta, categoria sem lista: o nome novo entra nas sugestões e já fica marcado.
+  'conj-livre'(form) {
+    const k = catById(S.conj?.cat);
+    const nome = form.elements.nome.value.trim();
+    if (!k) return closeModal();
+    if (!nome) return form.elements.nome.focus();
+    const igual = (k.sugestoes || []).find((x) => norm(x) === norm(nome));
+    if (!igual) {
+      k.sugestoes = [nome, ...(k.sugestoes || [])].slice(0, 20);
+      persist(db.update('categories', k.id, { sugestoes: k.sugestoes }));
+    }
+    const id = igual || nome;
+    if (!S.conj.sel.includes(id)) S.conj.sel.push(id);
+    openConj();
+  },
+
+  'conj-todos'(form) {
+    conjTodos(form.elements.servico.value);
+    form.elements.servico.value = '';
   },
 
   'start-livre'(form) {
@@ -4660,6 +4999,75 @@ const ACTIONS = {
     if (t) openFinish(t);
   },
   'start-pick': ({ cli, cat, item, bloco, dia }) => openStart({ cli, cat, item, bloco, dia }),
+  'conj-abrir': ({ cat, bloco, dia }) => {
+    if (!catById(cat)) return;
+    if (S.conj?.cat !== cat) S.conj = { cat, sel: [], serv: {}, pes: {} };
+    Object.assign(S.conj, { bloco: bloco || '', dia: dia || '' });
+    openConj();
+  },
+  'conj-tog': ({ id }, el) => {
+    const C = S.conj;
+    const k = catById(C?.cat);
+    if (!k) return;
+    const on = !C.sel.includes(id);
+    C.sel = on ? [...C.sel, id] : C.sel.filter((x) => x !== id);
+    el.classList.toggle('on', on);
+    el.setAttribute('aria-pressed', String(on));
+    const b = modal.querySelector('[data-conj-n]');
+    if (b) {
+      b.disabled = C.sel.length < 2;
+      b.querySelector('span').textContent = conjSeguirTxt(k, C.sel.length);
+    }
+  },
+  'conj-seguir': () => {
+    if (!S.conj || S.conj.sel.length < 2) return toast('Marque 2 ou mais.');
+    return conjParaComecei();
+  },
+  'conj-todos': ({ serv }) => conjTodos(serv || ''),
+  'conj-ir': () => {
+    const C = S.conj;
+    const k = catById(C?.cat);
+    if (!k) return closeModal();
+    const conj = leConjServ(true);
+    if (!conj) return;
+    return askComecei({ conj, catId: k.id, bloco: C.bloco, dia: C.dia });
+  },
+  'conj-voltar': ({ passo }) => {
+    if (!S.conj) return openStart();
+    if (modal.querySelector('[data-conj-serv]')) leConjServ(false);
+    return passo === 'serv' ? openConjServ() : openConj();
+  },
+  'parar-conj': () => openPararConj(),
+  'conj-pausar': () => {
+    const rod = runningTasks();
+    const ops = [];
+    rod.forEach((t) => stopTimer(t, ops));
+    closeModal();
+    render();
+    persist(db.batch(ops));
+    toast(`Pausadas: ${rod.length} tarefa${rod.length === 1 ? '' : 's'}.`);
+  },
+  'conj-concluir': () => {
+    const rod = runningTasks();
+    const ops = [];
+    for (const t of rod) {
+      stopTimer(t, ops);
+      const extra = { concluido: true };
+      if (t.naoFeito) extra.naoFeito = false;
+      const sp = spanOf(t);
+      if (sp && sp.s >= 0 && sp.s < 1440) {
+        Object.assign(extra, { horario: U.fromMin(sp.s), duracao: Math.max(1, sp.e - sp.s), fimAberto: false });
+        if (t.origem === 'fixa') extra.ajustado = true;
+      }
+      Object.assign(t, extra);
+      if (S.pedirConclusao === t.id) S.pedirConclusao = null;
+      ops.push({ type: 'update', col: 'dailyTasks', id: t.id, data: extra });
+    }
+    closeModal();
+    render();
+    persist(db.batch(ops));
+    toast(`Concluídas: ${rod.length} tarefa${rod.length === 1 ? '' : 's'}.`);
+  },
   'comecei-seguindo': (_, el) => {
     let p = {};
     try {
@@ -4935,7 +5343,7 @@ const ACTIONS = {
 // Finanças (js/financas.js): ações e formulários próprios.
 const FIN = createFin({
   S, db, U, esc, icon, openModal, closeModal, toast, persist, render, ask, modalHead, modalFoot, isAtivo, norm, workCatId,
-  ensureRange, elapsed, visible, agora: agoraHTML,
+  ensureRange, elapsed, visible, partilha, agora: agoraHTML,
 });
 Object.assign(ACTIONS, FIN.ACTIONS);
 Object.assign(FORMS, FIN.FORMS);
@@ -4991,6 +5399,14 @@ document.addEventListener('change', (e) => {
   const t = e.target;
   if (FIN.onChange(t)) return;
   if (NOTAS.onChange(t)) return;
+  if (t.matches('[data-conj-sel]')) {
+    const novo = t.closest('li')?.querySelector('[data-conj-novo]');
+    if (novo) {
+      novo.hidden = t.value !== '__novo';
+      if (!novo.hidden) novo.focus();
+    }
+    return;
+  }
   if (t.matches('[data-comecei]')) {
     const b = t.form.querySelector('[data-comecei-btn] span');
     if (b) b.textContent = t.value ? 'Iniciar' : 'Comecei agora';
