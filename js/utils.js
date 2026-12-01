@@ -90,6 +90,6 @@ export const newId = () => {
 };
 
 export const byHorarioTitulo = (a, b) =>
-  (a.horario || '99:99').localeCompare(b.horario || '99:99') || (a.titulo || '').localeCompare(b.titulo || '', 'pt-BR');
+  String(a.horario || '99:99').localeCompare(String(b.horario || '99:99')) || String(a.titulo || '').localeCompare(String(b.titulo || ''), 'pt-BR');
 
-export const byNome = (a, b) => (a.nome || '').localeCompare(b.nome || '', 'pt-BR');
+export const byNome = (a, b) => String(a.nome || '').localeCompare(String(b.nome || ''), 'pt-BR');

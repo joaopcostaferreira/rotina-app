@@ -20,7 +20,10 @@ export async function initBackend(onUser) {
 }
 
 export const signIn = () => backend.signIn();
+// Sair também apaga a cópia offline dos dados neste aparelho.
 export const signOut = () => backend.signOut();
+// true quando tudo o que foi alterado já chegou ao servidor (false se passar de `ms` sem confirmar, ex.: sem internet).
+export const tudoEnviado = (ms = 4000) => backend.synced(ms);
 
 // Token deste aparelho para receber avisos pelo Firebase Cloud Messaging (null se não suportado).
 export const getPushToken = (swRegistration) => backend.pushToken(swRegistration);
@@ -47,6 +50,45 @@ export const db = {
   getProfile: () => backend.getProfile(),
   setProfile: (patch) => backend.setProfile(patch),
 };
+
+// Arquivos anexados às anotações (documentos, fotos, PDFs).
+// O Firestore aceita no máximo 1 MiB por documento, então cada arquivo é cortado em partes
+// e fica em users/{uid}/arquivos/{id}/partes/{n}, protegido pelas mesmas regras dos outros dados.
+// As partes vão e voltam direto pela API, sem passar pelo cache offline: um documento pessoal
+// não fica copiado no aparelho.
+export const FILE_PART = 900 * 1024;
+const FILE_ID = /^[A-Za-z0-9_-]{6,40}$/;
+const filePath = (id, n) => {
+  if (!FILE_ID.test(String(id)) || !Number.isInteger(n) || n < 0 || n > 9999) throw new Error('Arquivo inválido.');
+  return `${id}/partes/${n}`;
+};
+export const files = {
+  // blob: uma parte do arquivo (até FILE_PART bytes)
+  put: (id, n, blob, signal) => backend.filePut(filePath(id, n), blob, signal),
+  // devolve os bytes da parte (Uint8Array)
+  get: (id, n, signal) => backend.fileGet(filePath(id, n), signal),
+  // apaga todas as partes do arquivo
+  remove: (id, partes) => backend.fileRemove(Array.from({ length: Math.max(0, Math.min(Number(partes) || 0, 9999)) }, (_, n) => filePath(id, n))),
+};
+
+const b64DeBlob = (blob) =>
+  new Promise((ok, err) => {
+    const rd = new FileReader();
+    rd.onload = () => ok(String(rd.result).split(',')[1] || '');
+    rd.onerror = () => err(rd.error);
+    rd.readAsDataURL(blob);
+  });
+const bytesDeB64 = (s) => {
+  if (Uint8Array.fromBase64) return Uint8Array.fromBase64(s);
+  const bin = atob(s);
+  const u = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+  return u;
+};
+
+// Os ids que o app cria são só letras, números, "_" e "-". Um documento com aspas, sinal de menor/maior
+// ou espaço no id não foi criado pelo app: fica de fora, para nunca entrar no HTML da tela.
+export const idOk = (id) => typeof id === 'string' && id.length > 0 && id.length <= 200 && !/["'`<>&\\\s]/.test(id);
 
 // Firestore não aceita undefined; o id vai no caminho, não no documento.
 const clean = (obj) => {
@@ -80,8 +122,36 @@ async function createFirebase() {
   let uid = null;
   const colRef = (c) => fs.collection(fdb, 'users', uid, c);
   const docRef = (c, id) => fs.doc(fdb, 'users', uid, c, id);
-  const rows = (snap) => snap.docs.map((d) => ({ ...d.data(), id: d.id }));
+  const rows = (snap) => snap.docs.filter((d) => idOk(d.id)).map((d) => ({ ...d.data(), id: d.id }));
   const accRef = (email) => fs.doc(fdb, 'permitidos', email);
+
+  // Partes dos arquivos: direto pela API do Firestore, com o login da pessoa (as regras valem igual).
+  const REST = `https://firestore.googleapis.com/v1/projects/${firebaseConfig.projectId}/databases/(default)/documents`;
+  const arqBase = () => `users/${uid}/arquivos`;
+  async function rest(path, { method = 'GET', body, signal } = {}) {
+    const user = auth.currentUser;
+    if (!user || !uid) throw Object.assign(new Error('Sem login.'), { code: 'permission-denied' });
+    const token = await user.getIdToken();
+    let res;
+    try {
+      res = await fetch(`${REST}${path}`, {
+        method,
+        body,
+        signal,
+        cache: 'no-store',
+        credentials: 'omit',
+        headers: { Authorization: `Bearer ${token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+      });
+    } catch (err) {
+      if (err?.name === 'AbortError') throw err;
+      throw Object.assign(new Error('Sem conexão.'), { code: 'auth/network-request-failed', rede: true });
+    }
+    if (!res.ok) {
+      const code = res.status === 401 || res.status === 403 ? 'permission-denied' : res.status === 404 ? 'not-found' : 'unavailable';
+      throw Object.assign(new Error(`O servidor respondeu ${res.status}.`), { code, status: res.status });
+    }
+    return res.json();
+  }
 
   return {
     access: {
@@ -116,7 +186,35 @@ async function createFirebase() {
         }
       }
     },
-    signOut: () => authMod.signOut(auth),
+    async signOut() {
+      await authMod.signOut(auth);
+      // Não deixa os dados desta conta guardados no aparelho depois de sair.
+      try {
+        await fs.terminate(fdb);
+        await fs.clearIndexedDbPersistence(fdb);
+      } catch {}
+      location.reload();
+    },
+    synced: (ms) =>
+      Promise.race([fs.waitForPendingWrites(fdb).then(() => true), new Promise((ok) => setTimeout(() => ok(false), ms))]).catch(() => true),
+    async filePut(path, blob, signal) {
+      const b = await b64DeBlob(blob);
+      await rest(`/${arqBase()}/${path}`, {
+        method: 'PATCH',
+        signal,
+        body: JSON.stringify({ fields: { b: { bytesValue: b }, uid: { stringValue: uid } } }),
+      });
+    },
+    async fileGet(path, signal) {
+      const r = await rest(`/${arqBase()}/${path}`, { signal });
+      return bytesDeB64(r.fields?.b?.bytesValue || '');
+    },
+    async fileRemove(paths) {
+      const base = `projects/${firebaseConfig.projectId}/databases/(default)/documents/${arqBase()}`;
+      for (let i = 0; i < paths.length; i += 400) {
+        await rest(':commit', { method: 'POST', body: JSON.stringify({ writes: paths.slice(i, i + 400).map((p) => ({ delete: `${base}/${p}` })) }) });
+      }
+    },
     async pushToken(swRegistration) {
       const m = await import(`${SDK}/firebase-messaging.js`);
       if (!(await m.isSupported())) return null;
@@ -163,7 +261,30 @@ export function resetDemo() {
     Object.keys(localStorage)
       .filter((k) => k.startsWith(DEMO_KEY) && k !== DEMO_KEY + 'session')
       .forEach((k) => localStorage.removeItem(k));
+    indexedDB.deleteDatabase('rotina-demo-arquivos');
   } catch {}
+}
+
+// Banco do navegador para os arquivos do modo demonstração.
+function demoArq(modo, fn) {
+  return new Promise((ok, err) => {
+    const abrir = indexedDB.open('rotina-demo-arquivos', 1);
+    abrir.onupgradeneeded = () => abrir.result.createObjectStore('partes');
+    abrir.onerror = () => err(abrir.error);
+    abrir.onsuccess = () => {
+      const idb = abrir.result;
+      const tx = idb.transaction('partes', modo);
+      const req = fn(tx.objectStore('partes'));
+      tx.oncomplete = () => {
+        idb.close();
+        ok(req.result);
+      };
+      tx.onerror = tx.onabort = () => {
+        idb.close();
+        err(tx.error);
+      };
+    };
+  });
 }
 
 function createLocal() {
@@ -214,6 +335,17 @@ function createLocal() {
     },
     pushToken: async () => null,
     pushDelete: async () => {},
+    synced: async () => true,
+    // Demonstração: as partes dos arquivos ficam no próprio navegador.
+    filePut: async (path, blob) => demoArq('readwrite', (st) => st.put(blob, path)),
+    async fileGet(path) {
+      const blob = await demoArq('readonly', (st) => st.get(path));
+      if (!blob) throw Object.assign(new Error('Arquivo não encontrado.'), { code: 'not-found', status: 404 });
+      return new Uint8Array(await blob.arrayBuffer());
+    },
+    async fileRemove(paths) {
+      for (const p of paths) await demoArq('readwrite', (st) => st.delete(p));
+    },
     async get(c, id) {
       const row = read(c, {})[id];
       return row ? { ...row, id } : null;
@@ -221,6 +353,7 @@ function createLocal() {
     async where(c, conds) {
       const all = read(c, {});
       return Object.entries(all)
+        .filter(([id]) => idOk(id))
         .map(([id, data]) => ({ ...data, id }))
         .filter((row) => conds.every((cond) => test(row, cond)));
     },

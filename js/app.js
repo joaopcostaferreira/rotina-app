@@ -2,7 +2,11 @@ import {
   initBackend,
   signIn,
   signOut,
+  tudoEnviado,
   db,
+  files,
+  FILE_PART,
+  idOk,
   access,
   isDemo,
   resetDemo,
@@ -14,8 +18,15 @@ import * as U from './utils.js';
 import { icon, LOGO, GOOGLE } from './icons.js';
 import { createFin } from './financas.js';
 import { createExtras } from './extras.js';
+import { createNotas } from './notas.js';
 
 const { esc } = U;
+
+// O app nunca roda dentro de outra página: assim nenhum site consegue colocá-lo "por baixo" para enganar os cliques.
+if (window.top !== window.self) {
+  document.documentElement.hidden = true;
+  throw new Error('O app não abre dentro de outra página.');
+}
 
 // ---------------------------------------------------------------------------
 // Estado
@@ -67,9 +78,6 @@ const S = {
   relDe: U.addDays(U.todayStr(), -6), // Personalizado: de… até… (a mesma data nos dois = um dia só)
   relAte: U.todayStr(),
   pedirConclusao: null, // tarefa pausada em Hoje: mostra o ✓ "Finalizou?" ao lado do cronômetro
-  diarioDate: null, // dia aberto no Diário (null = lista de anotações)
-  journal: null, // entradas do Diário (data -> { texto })
-  journalBusca: '',
   lastToday: U.todayStr(),
   installEvt: null,
   ready: false,
@@ -83,7 +91,7 @@ const NAV = [
   { id: 'financas', label: 'Finanças', fin: true },
   { id: 'painel', label: 'Painel' },
   { id: 'calendario', label: 'Calendário' },
-  { id: 'diario', label: 'Diário' },
+  { id: 'diario', label: 'Anotações' },
   { id: 'rotina', label: 'Rotina' },
   { id: 'clientes', label: 'Clientes' },
   { id: 'relatorios', label: 'Relatórios' },
@@ -379,6 +387,7 @@ function findTask(id, date) {
 
 function resetState() {
   FIN.reset();
+  NOTAS.reset();
   Object.assign(S, {
     profile: { ...DEFAULT_PROFILE },
     categories: [],
@@ -394,9 +403,6 @@ function resetState() {
     blocked: false,
     isAdmin: false,
     acessos: null,
-    diarioDate: null,
-    journal: null,
-    journalBusca: '',
     // Ao trocar de conta nada da anterior pode ficar na memória (datas importantes, avisos da tela).
     anivs: null,
     datasCats: null,
@@ -431,6 +437,14 @@ async function loadAll() {
     db.list('recurringTasks'),
   ]);
   S.profile = { ...DEFAULT_PROFILE, ...(profile || {}) };
+  // Cor, números e ids de itens entram direto no HTML: só passam no formato que o app grava.
+  for (const k of ['agendaInicio', 'agendaFim', 'duracaoPadrao', 'avisoAntes']) {
+    S.profile[k] = Number.isFinite(Number(S.profile[k])) ? Number(S.profile[k]) : DEFAULT_PROFILE[k];
+  }
+  cats.forEach((c) => {
+    c.cor = isCor(c.cor) ? c.cor.trim() : '#94a3b8';
+    if (Array.isArray(c.itens)) c.itens = c.itens.filter((i) => i && idOk(i.id));
+  });
   S.categories = cats;
   S.clients = clients;
   S.recurring = recurring;
@@ -550,7 +564,8 @@ function render() {
     if (o.left < b.left || o.right > b.right) bar.scrollLeft += o.left - b.left - (b.width - o.width) / 2;
   }
 
-  if (r === 'diario' && lastRoute !== 'diario') S.diarioDate = null;
+  if (r === 'diario' && lastRoute !== 'diario') NOTAS.entrar();
+  else if (lastRoute === 'diario' && r !== 'diario') NOTAS.sair();
   const view = $('#view');
   view.innerHTML = VIEWS[r]();
   document.title = `${navLabel(r)} · Segundo Cérebro`;
@@ -684,7 +699,7 @@ function isLate(t) {
 }
 
 const avisoAtivo = (t) => !!t.horario && S.profile.notifTarefas && t.aviso !== false;
-const avisoMin = (t) => (Number.isFinite(t.avisoAntes) ? t.avisoAntes : S.profile.avisoAntes);
+const avisoMin = (t) => (Number.isFinite(t.avisoAntes) ? t.avisoAntes : Number(S.profile.avisoAntes) || 0);
 
 // Cronômetro opcional: tempoGasto (segundos já acumulados) + cronometroInicio (momento do play, quando está rodando).
 const isRunning = (t) => !!t.cronometroInicio;
@@ -853,7 +868,7 @@ const nomeHTML = (t) => {
 const taskSub = (t) => [catById(t.categoriaId)?.nome, cliById(t.clienteId)?.nome, itemOf(t)?.nome].filter(Boolean).join(' · ');
 
 // Texto que se atualiza a cada segundo enquanto o cronômetro roda.
-const liveAttrs = (t) => `data-live data-base="${t.tempoGasto || 0}" data-start="${t.cronometroInicio}"`;
+const liveAttrs = (t) => `data-live data-base="${Number(t.tempoGasto) || 0}" data-start="${Number(t.cronometroInicio) || 0}"`;
 
 function timerHTML(t) {
   const run = isRunning(t);
@@ -998,7 +1013,7 @@ function viewPainel() {
   const blockLine = (t) =>
     `<div class="now-item${isLate(t) ? ' late' : ''}" style="--c:${colorOf(t)}">
       <button type="button" class="now-open" data-action="dia-abrir" data-date="${today}" title="Abrir o dia">
-        <span class="now-time">${t.horario}–${U.fromMin(U.toMin(t.horario) + duracao(t))}${isLate(t) ? ' · atrasada' : ''}</span>
+        <span class="now-time">${esc(t.horario)}–${U.fromMin(U.toMin(t.horario) + duracao(t))}${isLate(t) ? ' · atrasada' : ''}</span>
         <span class="now-title${t.concluido ? ' done' : ''}">${nomeHTML(t)}</span>
       </button>
       <span class="now-tools">
@@ -1417,12 +1432,12 @@ function recRow(r) {
     <button type="button" class="rec-main" data-action="edit-rec" data-id="${r.id}">
       <span class="task-title">${esc(r.titulo)}</span>
       <span class="task-meta">
-        ${r.horario ? `<span class="chip">${icon('horarios')}${r.horario}${r.fimAberto ? ' · sem fim' : r.duracao ? ` · ${r.duracao} min` : ''}</span>` : '<span class="chip muted">Sem horário</span>'}
+        ${r.horario ? `<span class="chip">${icon('horarios')}${esc(r.horario)}${r.fimAberto ? ' · sem fim' : r.duracao ? ` · ${Number(r.duracao) || 0} min` : ''}</span>` : '<span class="chip muted">Sem horário</span>'}
         ${cli ? `<span class="chip">${icon('clientes')}${esc(cli.nome)}</span>` : ''}
         ${itemOf(r) ? `<span class="chip">${icon('diario')}${esc(itemOf(r).nome)}</span>` : ''}
       </span>
     </button>
-    ${isMensal(r) ? `<span class="chip month-chip">${icon('calendario')}Todo dia ${r.diaDoMes}</span>` : dayDots(r.diasDaSemana || [])}
+    ${isMensal(r) ? `<span class="chip month-chip">${icon('calendario')}Todo dia ${Number(r.diaDoMes) || 1}</span>` : dayDots(r.diasDaSemana || [])}
   </li>`;
 }
 
@@ -1502,7 +1517,7 @@ function viewClientes() {
           ? `<ul class="mini">${recs
               .map(
                 (r) => `<li><button type="button" data-action="edit-rec" data-id="${r.id}">
-                <span>${esc(r.titulo)}${r.horario ? ` <small>${r.horario}</small>` : ''}</span>${isMensal(r) ? `<small class="muted">todo dia ${r.diaDoMes}</small>` : dayDots(r.diasDaSemana || [], 'sm')}</button></li>`,
+                <span>${esc(r.titulo)}${r.horario ? ` <small>${esc(r.horario)}</small>` : ''}</span>${isMensal(r) ? `<small class="muted">todo dia ${Number(r.diaDoMes) || 1}</small>` : dayDots(r.diasDaSemana || [], 'sm')}</button></li>`,
               )
               .join('')}</ul>`
           : ''
@@ -2090,13 +2105,13 @@ function askComecei(p) {
   const agora = passado ? marcado : U.fromMin(U.nowMin());
   openModal(`<form class="modal-body start comecei" data-form="comecei" data-p="${esc(JSON.stringify(p))}">
     <header class="modal-head">
-      ${t ? '' : `<button type="button" class="icon-btn" data-action="start-pick" ${voltar} data-bloco="${p.bloco || ''}" aria-label="Voltar">${icon('left')}</button>`}
+      ${t ? '' : `<button type="button" class="icon-btn" data-action="start-pick" ${voltar} data-bloco="${esc(p.bloco || '')}" aria-label="Voltar">${icon('left')}</button>`}
       <h2>${esc(nome)}</h2>
       <button type="button" class="icon-btn" data-action="close-modal" aria-label="Fechar">${icon('x')}</button></header>
     ${sub ? `<p class="muted sm comecei-sub">${esc(sub)}</p>` : ''}
     ${passado ? `<p class="comecei-dia">${icon('calendario')}Começou em <b>${esc(U.fmtDiaLongo(dia))}</b></p>` : ''}
-    <label class="comecei-campo"><span>Comecei:</span><input type="time" name="ini" data-comecei value="${agora}" aria-label="Horário em que começou"></label>
-    ${marcado ? `<button type="button" class="btn ghost sm comecei-marcado" data-action="comecei-hora" data-hora="${marcado}">Comecei às ${marcado} (horário da tarefa)</button>` : ''}
+    <label class="comecei-campo"><span>Comecei:</span><input type="time" name="ini" data-comecei value="${esc(agora)}" aria-label="Horário em que começou"></label>
+    ${marcado ? `<button type="button" class="btn ghost sm comecei-marcado" data-action="comecei-hora" data-hora="${esc(marcado)}">Comecei às ${esc(marcado)} (horário da tarefa)</button>` : ''}
     <p class="muted sm">${passado ? 'Coloque a hora em que começou nesse dia.' : 'Já vem com a hora de agora. Se começou antes, mude.'} O fim fica em aberto: o cronômetro vai rodando.</p>
     <footer class="modal-actions">
       <button type="submit" class="btn primary comecei-btn" data-comecei-btn>${icon('play')}<span>Iniciar</span></button>
@@ -2318,7 +2333,7 @@ function donutHTML(id, items, total, clica = false) {
   let a0 = 0;
   const paths = items
     .map((x) => {
-      const attrs = `data-rk="${id}:${x.key}" fill="${x.cor}"`;
+      const attrs = `data-rk="${esc(`${id}:${x.key}`)}" fill="${esc(x.cor)}"`;
       if (items.length === 1) {
         return `<path ${attrs} fill-rule="evenodd" d="M ${pt(R, 0)} A ${R} ${R} 0 1 1 ${pt(R, Math.PI)} A ${R} ${R} 0 1 1 ${pt(R, 0)} Z M ${pt(r, 0)} A ${r} ${r} 0 1 0 ${pt(r, Math.PI)} A ${r} ${r} 0 1 0 ${pt(r, 0)} Z"><title>${esc(tipOf(x))}</title></path>`;
       }
@@ -2332,8 +2347,8 @@ function donutHTML(id, items, total, clica = false) {
   const abre = (x) => (clica && x.key !== '_outros' ? ` data-action="rel-dias" data-ch="${id}" data-key="${esc(x.key)}" role="button" tabindex="0" title="Ver os dias"` : '');
   const legend = items
     .map(
-      (x) => `<li data-rk="${id}:${x.key}"${abre(x)}>
-        <span class="sw" style="background:${x.cor}"></span>
+      (x) => `<li data-rk="${esc(`${id}:${x.key}`)}"${abre(x)}>
+        <span class="sw" style="background:${esc(x.cor)}"></span>
         <span class="name">${esc(x.label)}</span>
         <span class="val">${U.fmtDur(x.sec)}</span>
         <span class="pct">${pctTxt(x.pct)}</span>
@@ -2620,7 +2635,7 @@ function naoFeitoCard(lista, perdido) {
       )
       .join('')}</ul>
     <ul class="nf-lista">${tarefas
-      .map((t) => `<li><span>${esc(t.titulo)}</span><small class="muted">${esc(U.fmtDiaCurto(t.data))}${t.horario ? ` · ${t.horario}` : ''}${desperdicio(t) >= 60 ? ` · ${U.fmtDur(desperdicio(t))}` : ''}</small></li>`)
+      .map((t) => `<li><span>${esc(t.titulo)}</span><small class="muted">${esc(U.fmtDiaCurto(t.data))}${t.horario ? ` · ${esc(t.horario)}` : ''}${desperdicio(t) >= 60 ? ` · ${U.fmtDur(desperdicio(t))}` : ''}</small></li>`)
       .join('')}</ul>
     <p class="muted sm">Conta o horário planejado de cada tarefa marcada com X (menos o que chegou a ser cronometrado).</p>
   </section>`;
@@ -2800,105 +2815,6 @@ function relHover(e) {
 document.addEventListener('pointerover', relHover);
 
 // ---------------------------------------------------------------------------
-// Diário: uma folha por dia para ideias, brainstorming, o que quiser
-// ---------------------------------------------------------------------------
-
-const palavras = (s) => (s.trim() ? s.trim().split(/\s+/).length : 0);
-
-// Nome da anotação: a primeira linha do texto (curta).
-const journalTitulo = (txt) => {
-  const l = txt.trim().split('\n')[0].trim();
-  return l.length > 70 ? `${l.slice(0, 68).trimEnd()}…` : l;
-};
-
-function journalListHTML() {
-  const q = (S.journalBusca || '').trim().toLowerCase();
-  const entries = Object.values(S.journal || {})
-    .filter((e) => e.texto?.trim() && (!q || e.texto.toLowerCase().includes(q)))
-    .sort((a, b) => b.id.localeCompare(a.id));
-  if (!entries.length) return `<p class="muted sm journal-vazio">${q ? 'Nada encontrado.' : 'Suas anotações aparecem aqui. Toque em “Nova” para escrever a de hoje.'}</p>`;
-  return entries
-    .map((e) => {
-      const txt = e.texto.trim();
-      const titulo = journalTitulo(txt);
-      // Trecho: o que vem depois do nome, ou em volta da palavra buscada.
-      const resto = txt.slice(txt.split('\n')[0].length).trim();
-      const base = q && !resto.toLowerCase().includes(q) ? txt : resto;
-      const i = q ? Math.max(0, base.toLowerCase().indexOf(q)) : 0;
-      const from = Math.max(0, i - 40);
-      const to = from + 120;
-      const snippet = base ? (from > 0 ? '…' : '') + base.slice(from, to) + (to < base.length ? '…' : '') : '';
-      const rel = U.relativo(e.id);
-      return `<li><button type="button" class="journal-item${e.id === S.diarioDate ? ' on' : ''}" data-action="diario-open" data-date="${e.id}">
-        <span class="journal-tit">${esc(titulo)}</span>
-        <span class="journal-date">${esc(U.fmtDiaCurto(e.id))}${/^(Hoje|Ontem)$/.test(rel) ? ` · ${rel}` : ''}</span>
-        ${snippet ? `<span class="journal-snippet">${esc(snippet)}</span>` : ''}</button></li>`;
-    })
-    .join('');
-}
-
-function viewDiario() {
-  if (!S.journal) {
-    db.list('journal')
-      .then((rows) => {
-        S.journal = Object.fromEntries(rows.map((r) => [r.id, r]));
-        render();
-      })
-      .catch((err) => toast(errMsg(err)));
-    return loading();
-  }
-  const d = S.diarioDate;
-  const busca = `<label class="journal-search">${icon('busca')}<input type="search" data-journal-search placeholder="Buscar no diário" value="${esc(S.journalBusca || '')}" aria-label="Buscar no diário"></label>`;
-  // Sem dia aberto: a lista de todas as anotações, mais novas primeiro.
-  if (!d) {
-    const n = Object.values(S.journal).filter((e) => e.texto?.trim()).length;
-    return `
-  <header class="page-head">
-    <div><p class="eyebrow">Diário · Hoje · ${agoraHTML()}</p><h1>Anotações</h1></div>
-    <div class="head-btns"><button type="button" class="btn primary" data-action="diario-novo">${icon('plus')}<span>Nova<span class="so-largo"> anotação</span></span></button></div>
-  </header>
-  <section class="card journal-index">
-    ${busca}
-    <p class="muted sm journal-conta">${n} anotaç${n === 1 ? 'ão' : 'ões'}</p>
-    <ul class="journal-list" id="journal-list">${journalListHTML()}</ul>
-  </section>`;
-  }
-  const texto = S.journal[d]?.texto || '';
-  const isToday = d === U.todayStr();
-  return `
-  <header class="page-head">
-    <div class="daynav">
-      <button type="button" class="icon-btn" data-action="diario-lista" aria-label="Voltar para as anotações" title="Todas as anotações">${icon('left')}</button>
-      <div class="daynav-title"><span class="eyebrow">Diário · ${esc(U.relativo(d))} · ${isToday ? clockHTML() : `hoje é ${agoraHTML()}`}</span><h1>${esc(U.fmtDiaLongo(d))}</h1></div>
-      <button type="button" class="btn ghost sm diario-todas" data-action="diario-lista" aria-label="Todas as anotações" title="Todas as anotações">${icon('diario')}<span>Todas as anotações</span></button>
-    </div>
-  </header>
-  <div class="journal-layout">
-    <section class="card journal-page">
-      <textarea data-journal data-date="${d}" aria-label="Diário de ${esc(U.fmtDiaLongo(d))}"
-        placeholder="A primeira linha vira o nome da anotação.&#10;Depois, escreva livremente: ideias, brainstorming, aprendizados, como foi o dia…">${esc(texto)}</textarea>
-      <footer class="journal-foot"><span data-journal-count>${palavras(texto)} palavra${palavras(texto) === 1 ? '' : 's'}</span><span data-journal-status></span></footer>
-    </section>
-    <aside class="card journal-side">
-      ${busca}
-      <ul class="journal-list" id="journal-list">${journalListHTML()}</ul>
-    </aside>
-  </div>`;
-}
-
-function saveJournal(d) {
-  const texto = S.journal?.[d]?.texto || '';
-  if (texto.trim()) persist(db.set('journal', d, { data: d, texto, atualizadoEm: Date.now() }));
-  else {
-    delete S.journal[d];
-    persist(db.remove('journal', d));
-  }
-  setStatus('[data-journal-status]', 'Salvo ✓');
-  const list = $('#journal-list');
-  if (list) list.innerHTML = journalListHTML();
-}
-
-// ---------------------------------------------------------------------------
 // Importar e exportar (arquivo .json no formato "rotina-import"; o formato está no README)
 // ---------------------------------------------------------------------------
 
@@ -2972,7 +2888,7 @@ async function planImport(data) {
   }
   if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Arquivo de importação inválido.');
 
-  const plan = { cats: [], clis: [], upd: [], recs: [], tasks: [], diario: [], avisos: [], erros: [] };
+  const plan = { cats: [], clis: [], upd: [], recs: [], tasks: [], diario: [], grupos: [], avisos: [], erros: [] };
   const catMap = new Map(ativas().map((c) => [norm(c.nome), c]));
   const cliMap = new Map(S.clients.map((c) => [norm(c.nome), c]));
   let ordem = S.categories.length ? Math.max(...S.categories.map((c) => c.ordem ?? 0)) + 1 : 0;
@@ -3085,13 +3001,22 @@ async function planImport(data) {
     plan.recs.push(r);
   }
 
-  for (const it of Array.isArray(data.tarefas) ? data.tarefas : []) {
+  // Tarefas avulsas que já estão no app (criadas à mão, não por uma importação anterior): restaurar um backup
+  // por cima dos mesmos dados não pode criar a mesma tarefa duas vezes.
+  const avulsas = Array.isArray(data.tarefas) ? data.tarefas : [];
+  const jaTem = new Set(
+    (avulsas.length ? await db.list('dailyTasks') : [])
+      .filter((t) => !t.removido && t.origem !== 'fixa' && !String(t.id).startsWith('imp_'))
+      .map((t) => `${t.data}|${norm(t.titulo || '')}|${t.clienteId || ''}`),
+  );
+  for (const it of avulsas) {
     const titulo = String(it?.titulo ?? '').trim();
     if (!titulo) { plan.erros.push('Tarefa avulsa sem título ignorada.'); continue; }
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(it.data ?? ''))) { plan.erros.push(`“${titulo}”: data inválida (use AAAA-MM-DD).`); continue; }
+    if (typeof it.data !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(it.data)) { plan.erros.push(`“${titulo}”: data inválida (use AAAA-MM-DD).`); continue; }
     if (it.horario && !parseHora(it.horario)) plan.avisos.push(`“${titulo}”: horário não entendido, ficou sem horário.`);
     const cat = getCat(it.categoria || 'Geral');
     const cli = getCli(it.cliente, it.categoria);
+    if (jaTem.has(`${it.data}|${norm(titulo)}|${cli?.id || ''}`)) continue;
     // id fixo: importar o mesmo arquivo de novo atualiza a tarefa em vez de duplicar.
     // Duas com o mesmo nome no mesmo dia (horários diferentes) ganham ids diferentes, para nenhuma sumir.
     let id = `imp_${hashId(`${it.data}|${norm(titulo)}|${cli?.id || ''}`)}`;
@@ -3106,15 +3031,34 @@ async function planImport(data) {
     });
   }
 
+  // Anotações (no arquivo a chave continua "diario"). Cada entrada vira uma anotação; a que já existe igual é pulada.
   const diario = Array.isArray(data.diario) ? data.diario : [];
   if (diario.length) {
-    const atuais = Object.fromEntries((await db.list('journal')).map((j) => [j.id, j.texto || '']));
+    const [atuais, grupos] = await Promise.all([db.list('journal'), db.list('journalGroups')]);
+    const usados = new Set(atuais.map((j) => j.id));
+    const grupoMap = new Map(grupos.filter((g) => g.nome).map((g) => [norm(g.nome), g.id]));
+    const txt = (v, max) => (typeof v === 'string' || typeof v === 'number' ? String(v) : '').slice(0, max);
     for (const it of diario) {
-      const texto = String(it?.texto ?? '').trim();
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(it?.data ?? '')) || !texto) { plan.erros.push('Entrada do diário sem data ou sem texto ignorada.'); continue; }
-      const atual = atuais[it.data] || '';
-      if (atual.includes(texto)) continue;
-      plan.diario.push({ data: it.data, texto: atual.trim() ? `${atual.trimEnd()}\n\n${texto}` : texto });
+      const dia = typeof it?.data === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(it.data) ? it.data : '';
+      const texto = txt(it?.texto, 300000).trim();
+      const titulo = txt(it?.titulo, 120).replace(/\s+/g, ' ').trim();
+      const grupo = txt(it?.grupo, 60).replace(/\s+/g, ' ').trim();
+      if (!dia || (!texto && !titulo)) { plan.erros.push('Anotação sem data ou sem texto ignorada.'); continue; }
+      const igual = (j) => NOTAS.dataDe(j) === dia && (j.titulo || '').trim() === titulo && (j.texto || '').includes(texto);
+      if (atuais.some(igual) || plan.diario.some(igual)) continue;
+      let grupoId = null;
+      if (grupo) {
+        grupoId = grupoMap.get(norm(grupo)) || null;
+        if (!grupoId) {
+          grupoId = U.newId();
+          grupoMap.set(norm(grupo), grupoId);
+          plan.grupos.push({ id: grupoId, nome: grupo });
+        }
+      }
+      // Sem título e sem grupo, a primeira do dia fica com o id do dia (como as anotações antigas).
+      const id = !titulo && !grupoId && !usados.has(dia) ? dia : U.newId();
+      usados.add(id);
+      plan.diario.push({ id, data: dia, titulo, texto, grupoId });
     }
   }
   return plan;
@@ -3137,7 +3081,7 @@ function openImportPreview(plan) {
   openModal(`<div class="modal-body import-preview">
     ${modalHead('Importar')}
     ${nada ? '<p class="note">Não encontrei nada para importar neste arquivo.</p>' : ''}
-    ${plan.cats.length ? `<section><h3>${plan.cats.length} categoria${plan.cats.length > 1 ? 's' : ''} nova${plan.cats.length > 1 ? 's' : ''}</h3>${lista(plan.cats, (c) => `<i class="dot" style="--c:${c.cor}"></i>${esc(c.nome)}`)}</section>` : ''}
+    ${plan.cats.length ? `<section><h3>${plan.cats.length} categoria${plan.cats.length > 1 ? 's' : ''} nova${plan.cats.length > 1 ? 's' : ''}</h3>${lista(plan.cats, (c) => `<i class="dot" style="--c:${esc(c.cor)}"></i>${esc(c.nome)}`)}</section>` : ''}
     ${plan.clis.length ? `<section><h3>${plan.clis.length} cliente${plan.clis.length > 1 ? 's' : ''} novo${plan.clis.length > 1 ? 's' : ''}</h3>${lista(plan.clis, (c) => `${esc(c.nome)} <small class="muted">${esc(cliInfo(c)) || catNome(c.categoriaId)}</small>`)}</section>` : ''}
     ${plan.upd.length ? `<section><h3>${plan.upd.length} cadastro${plan.upd.length > 1 ? 's' : ''} atualizado${plan.upd.length > 1 ? 's' : ''}</h3>${lista(plan.upd, (u) => `${esc(u.nome)} <small class="muted">${esc(u.col === 'clients' ? cliInfo({ ...cliById(u.id), ...u.data }) : itensOf({ ...catById(u.id), ...u.data }).map((i) => i.nome).join(', '))}</small>`)}</section>` : ''}
     ${
@@ -3146,12 +3090,12 @@ function openImportPreview(plan) {
         <p class="muted sm">${porDia}</p>
         ${lista(
           [...plan.recs].sort(U.byHorarioTitulo),
-          (r) => `<span class="imp-time">${r.horario}</span>${esc(r.titulo)} <small class="muted">${catNome(r.categoriaId)}${r.clienteId ? ` · ${cliNome(r.clienteId)}` : ''}${r.fimAberto ? ' · sem hora de fim' : ''}</small> ${isMensal(r) ? `<span class="chip month-chip">Todo dia ${r.diaDoMes}</span>` : dayDots(r.diasDaSemana, 'sm')}${r._duplicada ? ' <small class="muted">(já existe)</small>' : ''}`,
+          (r) => `<span class="imp-time">${esc(r.horario)}</span>${esc(r.titulo)} <small class="muted">${catNome(r.categoriaId)}${r.clienteId ? ` · ${cliNome(r.clienteId)}` : ''}${r.fimAberto ? ' · sem hora de fim' : ''}</small> ${isMensal(r) ? `<span class="chip month-chip">Todo dia ${Number(r.diaDoMes) || 1}</span>` : dayDots(r.diasDaSemana, 'sm')}${r._duplicada ? ' <small class="muted">(já existe)</small>' : ''}`,
         )}</section>`
         : ''
     }
     ${plan.tasks.length ? `<section><h3>${plan.tasks.length} tarefa${plan.tasks.length > 1 ? 's' : ''} avulsa${plan.tasks.length > 1 ? 's' : ''}</h3>${lista([...plan.tasks].sort((a, b) => a.data.localeCompare(b.data)), (t) => `<span class="imp-time">${esc(U.fmtDiaCurto(t.data))}</span>${esc(t.titulo)}`)}</section>` : ''}
-    ${plan.diario.length ? `<section><h3>${plan.diario.length} dia${plan.diario.length > 1 ? 's' : ''} de diário</h3></section>` : ''}
+    ${plan.diario.length ? `<section><h3>${plan.diario.length} anotaç${plan.diario.length > 1 ? 'ões' : 'ão'}</h3>${plan.grupos.length ? `<p class="muted sm">Grupo${plan.grupos.length > 1 ? 's novos' : ' novo'}: ${esc(plan.grupos.map((g) => g.nome).join(', '))}</p>` : ''}</section>` : ''}
     ${plan.avisos.length ? `<section class="imp-warn"><h3>Observações</h3>${lista(plan.avisos, esc)}</section>` : ''}
     ${plan.erros.length ? `<section class="imp-err"><h3>Ignorados</h3>${lista(plan.erros, esc)}</section>` : ''}
     ${
@@ -3195,7 +3139,10 @@ async function applyImport(plan, substituir) {
   // Junta (merge) com a tarefa que já existir: o tempo, as sessões e o que já foi concluído no app não se perdem.
   plan.tasks.forEach(({ concluido, removido, notas, ...t }) =>
     ops.push({ type: 'merge', col: 'dailyTasks', id: t.id, data: { ...t, ...(concluido ? { concluido } : {}), ...(notas ? { notas } : {}) } }));
-  plan.diario.forEach((j) => ops.push({ type: 'set', col: 'journal', id: j.data, data: { data: j.data, texto: j.texto, atualizadoEm: Date.now() } }));
+  const agora = Date.now();
+  plan.grupos.forEach((g) => ops.push({ type: 'set', col: 'journalGroups', id: g.id, data: { nome: g.nome, criadoEm: agora } }));
+  plan.diario.forEach((j) =>
+    ops.push({ type: 'set', col: 'journal', id: j.id, data: { data: j.data, titulo: j.titulo, texto: j.texto, grupoId: j.grupoId, anexos: [], criadoEm: agora, atualizadoEm: agora } }));
 
   S.categories.push(...plan.cats);
   sortCats();
@@ -3204,7 +3151,7 @@ async function applyImport(plan, substituir) {
   S.days = {};
   S.ensured = new Set();
   S.ranges = new Set();
-  S.journal = null;
+  NOTAS.reset();
   persist(db.batch(ops));
 
   const partes = [
@@ -3213,7 +3160,7 @@ async function applyImport(plan, substituir) {
     plan.upd.length && `${plan.upd.length} cadastro(s) atualizado(s)`,
     recs.length && `${recs.length} tarefa(s) da rotina`,
     plan.tasks.length && `${plan.tasks.length} tarefa(s) avulsa(s)`,
-    plan.diario.length && `${plan.diario.length} dia(s) de diário`,
+    plan.diario.length && `${plan.diario.length} anotação(ões)`,
   ].filter(Boolean);
   closeModal();
   toast(partes.length ? `Importado: ${partes.join(', ')}.` : 'Nada novo para importar.');
@@ -3223,7 +3170,7 @@ async function applyImport(plan, substituir) {
 
 // Backup de tudo, no mesmo formato da importação (mais o histórico, que serve só para guardar).
 async function exportData() {
-  const [tarefas, diario] = await Promise.all([db.list('dailyTasks'), db.list('journal')]);
+  const [tarefas, diario] = await Promise.all([db.list('dailyTasks'), NOTAS.exportar()]);
   const catNome = (id) => catById(id)?.nome || null;
   const cliNome = (id) => cliById(id)?.nome || null;
   const limpa = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== null && v !== undefined && v !== ''));
@@ -3254,7 +3201,8 @@ async function exportData() {
       .sort((a, b) => a.data.localeCompare(b.data))
       .map((t) => limpa({ titulo: t.titulo, data: t.data, categoria: catNome(t.categoriaId), cliente: cliNome(t.clienteId), item: itemOf(t)?.nome, servico: t.servico, horario: t.horario, duracao: t.duracao, notas: t.notas, concluido: t.concluido || undefined })),
     financas: finOK() ? await FIN.backup() : undefined,
-    diario: diario.filter((j) => j.texto?.trim()).sort((a, b) => a.id.localeCompare(b.id)).map((j) => ({ data: j.id, texto: j.texto })),
+    // Anotações. Os arquivos anexados não cabem no backup: aqui vai só o nome de cada um.
+    diario,
     historico: tarefas
       .filter((t) => !t.removido && (t.concluido || t.tempoGasto || t.notas?.trim() || t.sessoes?.length))
       .sort((a, b) => a.data.localeCompare(b.data))
@@ -3548,7 +3496,7 @@ const VIEWS = {
   categorias: viewCategorias,
   ajustes: viewAjustes,
   acessos: viewAcessos,
-  diario: viewDiario,
+  diario: () => NOTAS.view(),
   financas: () => FIN.view(),
   aniversarios: () => EXTRAS.view(),
 };
@@ -3561,7 +3509,7 @@ const modalHead = (title) => `<header class="modal-head"><h2>${title}</h2>
   <button type="button" class="icon-btn" data-action="close-modal" aria-label="Fechar">${icon('x')}</button></header>`;
 
 const modalFoot = (deleteAction, id) => `<footer class="modal-actions">
-  ${deleteAction ? `<button type="button" class="btn ghost danger-text" data-action="${deleteAction}" data-id="${id}">${icon('trash')}Excluir</button>` : ''}
+  ${deleteAction ? `<button type="button" class="btn ghost danger-text" data-action="${deleteAction}" data-id="${esc(id)}">${icon('trash')}Excluir</button>` : ''}
   <span class="grow"></span>
   <button type="button" class="btn ghost" data-action="close-modal">Cancelar</button>
   <button type="submit" class="btn primary">Salvar</button></footer>`;
@@ -3659,7 +3607,7 @@ function openDailyForm(t) {
   const gasto = run ? '' : Math.round(elapsed(t) / 60);
   const pausas = real && !run && t.duracao - gasto > 1;
   const camposHora = real
-    ? `<label class="field"><span>Dia</span><input type="date" name="data" required value="${t.data}" ${fixa ? 'disabled' : ''}></label>
+    ? `<label class="field"><span>Dia</span><input type="date" name="data" required value="${esc(t.data)}" ${fixa ? 'disabled' : ''}></label>
     <div class="fin3">
       <label class="field"><span>Início</span><input type="time" name="horario" required value="${t.horario}" data-horario></label>
       <label class="field"><span>Tempo gasto <em>min</em></span><input type="number" name="tempoMin" min="0" max="1440" step="1" inputmode="numeric" value="${gasto}" data-orig="${gasto}" ${run ? 'placeholder="rodando"' : ''} data-tempo></label>
@@ -3672,8 +3620,8 @@ function openDailyForm(t) {
     }</p>
     <div hidden>${avisoFields(t)}</div>`
     : `<div class="row2">
-      <label class="field"><span>Dia</span><input type="date" name="data" required value="${t.data}" ${fixa ? 'disabled' : ''}></label>
-      <label class="field"><span>Horário <em>opcional</em></span><input type="time" name="horario" value="${t.horario || ''}" data-horario></label>
+      <label class="field"><span>Dia</span><input type="date" name="data" required value="${esc(t.data)}" ${fixa ? 'disabled' : ''}></label>
+      <label class="field"><span>Horário <em>opcional</em></span><input type="time" name="horario" value="${esc(t.horario || '')}" data-horario></label>
     </div>
     <div data-aviso-group ${t.horario ? '' : 'hidden'}>
       ${fimField(t)}
@@ -3686,7 +3634,7 @@ function openDailyForm(t) {
       <input type="number" name="tempoMin" min="0" max="1440" step="1" inputmode="numeric" value="${gasto}" data-orig="${gasto}"></label>`
         : ''
     }`;
-  openModal(`<form class="modal-body" data-form="daily" data-id="${t.id || ''}" data-old-date="${t.data}" data-dur="${t.duracao || ''}"${real ? ` data-real="1" data-ini0="${t.horario}" data-dur0="${t.duracao}" data-fim0="${fim0}"${run ? ' data-run="1"' : ''}` : ''}>
+  openModal(`<form class="modal-body" data-form="daily" data-id="${esc(t.id || '')}" data-old-date="${esc(t.data)}" data-dur="${Number(t.duracao) || ''}"${real ? ` data-real="1" data-ini0="${esc(t.horario)}" data-dur0="${esc(t.duracao)}" data-fim0="${esc(fim0)}"${run ? ' data-run="1"' : ''}` : ''}>
     ${modalHead(editing ? 'Editar tarefa' : 'Nova tarefa')}
     ${fixa ? '<p class="note">Esta tarefa veio da rotina. Mudanças aqui valem só para este dia.</p>' : ''}
     <label class="field"><span data-titulo-lbl>${isWork(catId) ? 'Serviço' : 'Título'}</span>
@@ -3723,7 +3671,7 @@ function openRecForm(r) {
   const dias = r.diasDaSemana || [1, 2, 3, 4, 5];
   const catId = r.categoriaId || defaultCat(!!r.clienteId);
   const mensal = isMensal(r);
-  openModal(`<form class="modal-body" data-form="rec" data-id="${r.id || ''}" data-dur="${r.duracao || ''}">
+  openModal(`<form class="modal-body" data-form="rec" data-id="${esc(r.id || '')}" data-dur="${Number(r.duracao) || ''}">
     ${modalHead(editing ? 'Editar tarefa fixa' : 'Nova tarefa fixa')}
     <label class="field"><span>Título</span>
       <input name="titulo" required maxlength="120" autocomplete="off" value="${esc(r.titulo || '')}" autofocus></label>
@@ -3736,7 +3684,7 @@ function openRecForm(r) {
       </div>
     </fieldset>
     <label class="field" data-rep-mes ${mensal ? '' : 'hidden'}><span>Dia do mês</span>
-      <input type="number" name="diaDoMes" min="1" max="31" inputmode="numeric" value="${r.diaDoMes || Number(U.todayStr().slice(8))}">
+      <input type="number" name="diaDoMes" min="1" max="31" inputmode="numeric" value="${Number(r.diaDoMes) || Number(U.todayStr().slice(8))}">
       <small class="hint">Em mês mais curto (ex.: dia 31 em abril), cai no último dia.</small></label>
     <fieldset class="field" data-rep-semana ${mensal ? 'hidden' : ''}>
       <legend>Repete em</legend>
@@ -3750,7 +3698,7 @@ function openRecForm(r) {
       </div>
     </fieldset>
     <div class="row2">
-      <label class="field"><span>Começa</span><input type="time" name="horario" required value="${r.horario || ''}" data-horario></label>
+      <label class="field"><span>Começa</span><input type="time" name="horario" required value="${esc(r.horario || '')}" data-horario></label>
       ${fimField(r)}
     </div>
     ${durInfo(r)}
@@ -4421,7 +4369,7 @@ const FORMS = {
   acesso(form) {
     const f = formData(form);
     const email = f.email.trim().toLowerCase();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return toast('Digite um e-mail válido.');
+    if (email.length > 254 || !/^[^\s@/\\"'<>]+@[^\s@/\\"'<>]+\.[^\s@/\\"'<>]+$/.test(email)) return toast('Digite um e-mail válido.');
     const data = { admin: f.admin === 'on', liberadoPor: S.user.email, liberadoEm: Date.now() };
     const existing = S.acessos.find((a) => a.email === email);
     if (existing) Object.assign(existing, data);
@@ -4435,6 +4383,7 @@ const FORMS = {
   cat(form) {
     const f = formData(form);
     const data = { nome: f.nome.trim(), cor: f.cor === 'custom' ? f.corLivre : f.cor };
+    if (!isCor(data.cor)) data.cor = PALETA[0];
     if (!data.nome) return;
     const id = form.dataset.id;
     if ('itens' in f) {
@@ -4524,7 +4473,7 @@ let calUltimo = { d: '', t: 0 };
 
 function saveSetting(el) {
   const name = el.name;
-  if (!(name in DEFAULT_PROFILE)) return;
+  if (!Object.hasOwn(DEFAULT_PROFILE, name)) return;
   let val = el.type === 'checkbox' ? el.checked : el.value;
   if (['agendaInicio', 'agendaFim', 'duracaoPadrao', 'avisoAntes'].includes(name)) val = Number(val);
   if (name === 'apelido') val = val.trim();
@@ -4558,12 +4507,16 @@ const ACTIONS = {
   },
   logout: async () => {
     if (!(await ask('Sair da sua conta neste dispositivo?', 'Sair', false))) return;
+    flushSaves();
+    // Sair apaga a cópia dos dados guardada neste aparelho. Antes, confere se tudo já chegou ao servidor.
+    if (!(await tudoEnviado()) && !(await ask('Algumas alterações ainda não foram enviadas (sem internet?). Se sair agora, elas se perdem. Sair mesmo assim?', 'Sair mesmo assim'))) return;
     await unregisterPush(); // este aparelho para de receber os avisos desta conta
     lsSet('on', null);
     await signOut();
   },
 
   'logout-now': () => signOut(),
+  reload: () => location.reload(),
 
   'acesso-admin': ({ email }) => {
     const a = S.acessos?.find((x) => x.email === email);
@@ -4751,38 +4704,6 @@ const ACTIONS = {
   'client-history': ({ id }) => {
     const cli = cliById(id);
     if (cli) openClientHistory(cli);
-  },
-  'diario-shift': ({ n }) => {
-    flushSaves();
-    S.diarioDate = U.addDays(S.diarioDate, Number(n));
-    render();
-  },
-  'diario-today': () => {
-    flushSaves();
-    S.diarioDate = U.todayStr();
-    render();
-  },
-  'diario-novo': () => {
-    flushSaves();
-    S.diarioDate = U.todayStr();
-    render();
-    window.scrollTo(0, 0);
-    const ta = $('[data-journal]');
-    if (ta) {
-      ta.focus();
-      ta.setSelectionRange(ta.value.length, ta.value.length);
-    }
-  },
-  'diario-lista': () => {
-    flushSaves();
-    S.diarioDate = null;
-    render();
-  },
-  'diario-open': ({ date }) => {
-    flushSaves();
-    S.diarioDate = date;
-    render();
-    if (!isWide()) window.scrollTo({ top: 0, behavior: 'smooth' });
   },
   timer: ({ id, date }) => {
     const t = findTask(id, date);
@@ -5023,6 +4944,13 @@ const EXTRAS = createExtras({
 });
 Object.assign(ACTIONS, EXTRAS.ACTIONS);
 Object.assign(FORMS, EXTRAS.FORMS);
+// Anotações (js/notas.js): notas com título, arquivos anexados e grupos.
+const NOTAS = createNotas({
+  S, db, files, PARTE: FILE_PART, U, esc, icon, openModal, closeModal, toast, persist, render, ask, modalHead, modalFoot, norm,
+  loading, agora: agoraHTML, clock: clockHTML, isWide, debounceSave, flushSaves, setStatus, errMsg,
+});
+Object.assign(ACTIONS, NOTAS.ACTIONS);
+Object.assign(FORMS, NOTAS.FORMS);
 
 // ---------------------------------------------------------------------------
 // Eventos globais
@@ -5035,7 +4963,7 @@ document.addEventListener('click', async (e) => {
   }
   const el = e.target.closest('[data-action]');
   if (!el || el.disabled) return;
-  const fn = ACTIONS[el.dataset.action];
+  const fn = Object.hasOwn(ACTIONS, el.dataset.action) ? ACTIONS[el.dataset.action] : null;
   if (!fn) return;
   e.preventDefault();
   try {
@@ -5050,6 +4978,7 @@ document.addEventListener('submit', async (e) => {
   const form = e.target.closest('form[data-form]');
   if (!form) return;
   e.preventDefault();
+  if (!Object.hasOwn(FORMS, form.dataset.form)) return;
   try {
     await FORMS[form.dataset.form](form);
   } catch (err) {
@@ -5061,6 +4990,7 @@ document.addEventListener('submit', async (e) => {
 document.addEventListener('change', (e) => {
   const t = e.target;
   if (FIN.onChange(t)) return;
+  if (NOTAS.onChange(t)) return;
   if (t.matches('[data-comecei]')) {
     const b = t.form.querySelector('[data-comecei-btn] span');
     if (b) b.textContent = t.value ? 'Iniciar' : 'Comecei agora';
@@ -5073,7 +5003,7 @@ document.addEventListener('change', (e) => {
     if (file.size > 5_000_000) return toast('Arquivo grande demais para importar.');
     file.text().then(startImport, (err) => toast(errMsg(err)));
   } else if (t.matches('[data-rel-data]')) {
-    if (!t.value) return;
+    if (!['relDe', 'relAte'].includes(t.dataset.relData) || !/^\d{4}-\d{2}-\d{2}$/.test(t.value)) return;
     S[t.dataset.relData] = t.value;
     render();
   } else if (t.matches('[data-ident-cli], [data-ident-serv]')) {
@@ -5132,6 +5062,7 @@ function realSync(form, campo) {
 document.addEventListener('input', (e) => {
   const el = e.target;
   if (FIN.onInput(el)) return;
+  if (NOTAS.onInput(el)) return;
   if (el.matches('[data-comecei]')) {
     const b = el.form.querySelector('[data-comecei-btn] span');
     if (b) b.textContent = el.value ? 'Iniciar' : 'Comecei agora';
@@ -5174,16 +5105,6 @@ document.addEventListener('input', (e) => {
       persist(db.update('dailyTasks', t.id, { sessoes: t.sessoes }));
       setStatus('[data-notes-status]', 'Salvo ✓');
     });
-  } else if (el.matches('[data-journal]')) {
-    const d = el.dataset.date;
-    S.journal[d] = { ...S.journal[d], id: d, texto: el.value };
-    const n = palavras(el.value);
-    setStatus('[data-journal-count]', `${n} palavra${n === 1 ? '' : 's'}`);
-    setStatus('[data-journal-status]', 'Salvando…');
-    debounceSave(`diario:${d}`, () => saveJournal(d), 900);
-  } else if (el.matches('[data-journal-search]')) {
-    S.journalBusca = el.value;
-    $('#journal-list').innerHTML = journalListHTML();
   }
 });
 
@@ -5276,7 +5197,7 @@ initBackend(async (user) => {
     } catch (err) {
       console.error(err);
       root.innerHTML = `<div class="login"><div class="login-card">${LOGO}<h1>Não foi possível carregar</h1>
-        <p class="lead">${esc(errMsg(err))}</p><button class="btn primary" onclick="location.reload()">Tentar de novo</button></div></div>`;
+        <p class="lead">${esc(errMsg(err))}</p><button type="button" class="btn primary" data-action="reload">Tentar de novo</button></div></div>`;
       return;
     }
   }

@@ -5129,3 +5129,109 @@ button.fin-g-nome:focus-visible { outline: 2px solid var(--accent); outline-offs
 .fin-ms-janela .fin-ms-acts { margin: 0; }
 .fin-ms-ops { max-height: min(55vh, 440px); overflow-y: auto; display: grid; }
 .fin-ms-op[hidden] { display: none; }
+
+/* ---------- v45: Anotações com título, arquivos e grupos ---------- */
+
+/* Lista */
+.journal-item { display: flex; align-items: center; gap: 10px; color: var(--text); }
+.journal-corpo { display: grid; gap: 2px; min-width: 0; flex: 1; }
+.journal-date .i { width: 13px; height: 13px; vertical-align: -2px; margin-right: 2px; }
+.journal-check { display: grid; place-items: center; width: 22px; height: 22px; flex: none; border-radius: 50%; border: 2px solid var(--border); color: var(--accent-text); }
+.journal-check .i { width: 14px; height: 14px; stroke-width: 3; }
+.journal-item.sel .journal-check { background: var(--accent); border-color: var(--accent); }
+.journal-index .journal-item.sel { border-color: var(--accent); background: var(--accent-soft); }
+.journal-barra { display: flex; align-items: center; gap: 8px; min-height: 36px; }
+.journal-barra.sel { position: sticky; top: 8px; z-index: 5; padding: 8px 8px 8px 14px; border-radius: 14px; background: var(--accent-soft); font-size: 14px; }
+.journal-uso { display: flex; align-items: center; gap: 6px; margin: 6px 2px 0; }
+.journal-uso .i { width: 14px; height: 14px; flex: none; }
+
+/* Grupos */
+.grupos { list-style: none; margin: 0 0 6px; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.grupo { display: grid; gap: 3px; align-content: start; justify-items: start; width: 100%; height: 100%; min-height: 86px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface-2); color: var(--text); text-align: left; }
+.grupo:hover { border-color: var(--accent); }
+.grupo .i { width: 20px; height: 20px; color: var(--accent); margin-bottom: 3px; }
+.grupo-nome { font-size: 14.5px; font-weight: 650; line-height: 1.25; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.grupo-n { font-size: 12.5px; color: var(--muted); }
+.grupo.novo { border-style: dashed; background: none; color: var(--muted); align-content: center; justify-items: center; text-align: center; }
+.grupo.novo .i { color: var(--muted); margin: 0; }
+.grupo.novo .grupo-nome { font-weight: 600; }
+/* Arrastar uma anotação: os grupos viram alvo */
+body.arrastando-nota .grupo:not(.novo) { border-style: dashed; border-color: var(--accent); }
+.alvo-on, body.arrastando-nota .grupo.alvo-on { border-style: solid; border-color: var(--accent); background: var(--accent-soft); box-shadow: 0 0 0 3px var(--accent-soft); }
+.grupo-soltar { display: none; flex-wrap: wrap; gap: 8px; }
+body.arrastando-nota .grupo-soltar { display: flex; }
+.grupo-alvo { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px; border: 1px dashed var(--accent); border-radius: 12px; font-size: 13.5px; font-weight: 600; }
+.grupo-alvo .i { width: 16px; height: 16px; color: var(--accent); }
+.journal-item[draggable='true'] { -webkit-user-drag: element; }
+
+/* Folha da anotação */
+.journal-titulo { width: 100%; min-width: 0; padding: 14px 18px 6px; border: 0; background: transparent; color: var(--text); font: inherit; font-size: 22px; font-weight: 700; letter-spacing: -0.01em; }
+.journal-titulo:focus { outline: none; }
+.journal-titulo::placeholder { color: var(--muted); opacity: 0.55; }
+.journal-meta { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 14px 4px; }
+.journal-grupo { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: 34px; padding: 0 6px 0 12px; border: 1px solid var(--border); border-radius: 99px; color: var(--muted); }
+.journal-grupo .i { width: 15px; height: 15px; flex: none; }
+.journal-grupo select { min-width: 0; max-width: min(60vw, 320px); min-height: 32px; border: 0; background: transparent; color: var(--text); font: inherit; font-size: 14px; text-overflow: ellipsis; }
+.journal-grupo select:focus { outline: none; }
+.journal-grupo:focus-within { border-color: var(--accent); }
+.journal-page textarea { min-height: min(40vh, 460px); field-sizing: content; }
+.journal-page.alvo-on { outline: 2px dashed var(--accent); outline-offset: -5px; background: var(--surface); box-shadow: none; }
+@media (max-width: 900px) {
+  .journal-grupo select { font-size: 16px; }
+  .journal-titulo { font-size: 20px; padding: 12px 16px 6px; }
+}
+@media (max-width: 1080px) {
+  .journal-page textarea { min-height: 30vh; }
+}
+
+/* Arquivos da anotação */
+.anexos { display: grid; gap: 10px; padding: 12px 12px 14px; border-top: 1px solid var(--border); }
+.anexos-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 0 2px; }
+.anexos-head h2 { display: flex; align-items: center; gap: 7px; margin: 0; font-size: 14px; font-weight: 650; min-width: 0; }
+.anexos-head h2 .i { width: 16px; height: 16px; color: var(--muted); flex: none; }
+.anexos-head h2 .muted { font-weight: 500; white-space: nowrap; }
+.anexos-head label.btn { cursor: pointer; flex: none; }
+.anexos-vazio { margin: 0; padding: 0 2px; }
+.anexos-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.anexo { display: flex; align-items: center; gap: 2px; padding: 6px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); }
+.anexo-abrir { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; padding: 0; border: 0; background: none; color: var(--text); text-align: left; }
+button.anexo-abrir { cursor: pointer; }
+.anexo-mini { width: 44px; height: 44px; flex: none; border-radius: 9px; object-fit: cover; background: var(--surface-2); }
+.anexo-tipo { --c: #64748b; display: grid; place-items: center; width: 44px; height: 44px; flex: none; border-radius: 9px; background: color-mix(in srgb, var(--c) 15%, transparent); color: color-mix(in srgb, var(--c) 72%, var(--text)); font-size: 11px; font-weight: 750; letter-spacing: 0.02em; }
+.anexo-tipo.pdf { --c: #dc2626; }
+.anexo-tipo.img { --c: #7c3aed; }
+.anexo-tipo.doc { --c: #2563eb; }
+.anexo-tipo.xls { --c: #16a34a; }
+.anexo-tipo.ppt { --c: #ea580c; }
+.anexo-tipo.vid { --c: #db2777; }
+.anexo-tipo.grande { width: 76px; height: 76px; border-radius: 16px; font-size: 17px; }
+.anexo-txt { display: grid; gap: 1px; min-width: 0; flex: 1; }
+.anexo-nome { font-size: 14.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.anexo-info { font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.anexo-barra { display: block; width: 100%; height: 4px; margin-top: 4px; border-radius: 99px; background: var(--surface-2); overflow: hidden; }
+.anexo-barra i { display: block; width: 0; height: 100%; border-radius: 99px; background: var(--accent); transition: width 0.2s; }
+.anexo.subindo { border-style: dashed; }
+
+/* Janela do arquivo */
+dialog:has(.anexo-ver) { width: min(880px, calc(100% - 24px)); }
+.anexo-ver .modal-head { gap: 8px; }
+.anexo-ver .modal-head h2 { flex: 1; min-width: 0; font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.anexo-palco { display: grid; place-items: center; min-height: 200px; max-height: calc(100dvh - 230px); overflow: auto; border-radius: 14px; background: var(--surface-2); }
+.anexo-img { display: block; max-width: 100%; max-height: calc(100dvh - 232px); object-fit: contain; }
+.anexo-carrega { display: grid; gap: 10px; justify-items: center; width: min(240px, 70%); font-size: 13.5px; color: var(--muted); }
+.anexo-doc { display: grid; gap: 10px; justify-items: center; padding: 34px 16px; text-align: center; }
+.anexo-doc p { margin: 0; }
+.anexo-ver .modal-actions .btn { padding: 0 14px; }
+@media (max-width: 520px) {
+  .anexo-ver .modal-actions .btn.ghost { padding: 0 10px; }
+  .anexo-ver .modal-actions .btn.danger-text { width: 40px; padding: 0; }
+}
+
+/* Mover para um grupo */
+.mover-lista { display: grid; gap: 6px; max-height: min(56vh, 460px); overflow-y: auto; }
+.mover-op { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 46px; padding: 0 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--text); font-size: 15px; text-align: left; }
+.mover-op:hover { border-color: var(--accent); background: var(--surface-2); }
+.mover-op .i { width: 18px; height: 18px; flex: none; color: var(--accent); }
+.mover-op span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mover-op.novo { border-style: dashed; color: var(--muted); }
+.mover-op.novo .i { color: var(--muted); }

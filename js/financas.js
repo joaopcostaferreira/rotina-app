@@ -56,7 +56,17 @@ export function createFin(ctx) {
     if (carregando && !force) return carregando;
     carregando = Promise.all(Object.values(COLS).map((c) => db.list(c)))
       .then(([contas, cartoes, cats, tx, transf, estim, emp]) => {
-        const porNome = (a, b) => (a.ordem ?? 0) - (b.ordem ?? 0) || (a.nome || '').localeCompare(b.nome || '', 'pt-BR');
+        const porNome = (a, b) => (a.ordem ?? 0) - (b.ordem ?? 0) || String(a.nome || '').localeCompare(String(b.nome || ''), 'pt-BR');
+        // Cor, dias e mês entram direto no HTML: só passam no formato que o app grava (na memória; o banco não muda).
+        for (const c of [...contas, ...cartoes]) c.cor = corOk(c.cor);
+        for (const k of cartoes) {
+          k.fecha = Number(k.fecha) || 0;
+          k.venc = Number(k.venc) || 0;
+        }
+        for (const e of estim) {
+          e.dia = Number(e.dia) || null;
+          if (!(typeof e.ultParcela === 'string' && /^\d{4}-\d{2}(-\d{2})?$/.test(e.ultParcela))) e.ultParcela = null;
+        }
         S.fin = {
           contas: contas.sort(porNome),
           cartoes: cartoes.sort(porNome),
@@ -108,9 +118,12 @@ export function createFin(ctx) {
   }
   const valorInput = (v) => (v ? String(r2(v).toFixed(2)).replace('.', ',') : '');
 
+  const corOk = (c) => (typeof c === 'string' && /^#[0-9a-f]{3,8}$/i.test(c.trim()) ? c.trim() : null);
   const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
   const mesCurto = (ym) => `${MESES[Number(ym.slice(5, 7)) - 1]}/${ym.slice(2, 4)}`;
-  const diaMes = (d) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
+  // O que sai daqui vai direto para a tela: só dígitos e a barra.
+  const diaMes = (d) => `${String(d ?? '').slice(8, 10)}/${String(d ?? '').slice(5, 7)}`.replace(/[^\d/]/g, '');
+  const anoDe = (d) => String(d ?? '').slice(0, 4).replace(/\D/g, '');
   const fimDoMes = (ym) => U.addDays(`${U.addMonths(ym, 1)}-01`, -1);
   const diaNoMes = (ym, dia) => {
     const ult = Number(fimDoMes(ym).slice(8));
@@ -518,7 +531,7 @@ export function createFin(ctx) {
     const ativos = F().emp.filter((e) => falta(e) > 0.004);
     const quitados = F().emp.filter((e) => falta(e) <= 0.004).sort((a, b) => (b.data || '').localeCompare(a.data || ''));
     // Data com o ano quando não é deste ano; valores sem quebrar no meio ("R$" de um lado e o número do outro).
-    const quando = (d) => (d ? (d.slice(0, 4) === U.todayStr().slice(0, 4) ? diaMes(d) : `${diaMes(d)}/${d.slice(0, 4)}`) : '—');
+    const quando = (d) => (d ? (anoDe(d) === U.todayStr().slice(0, 4) ? diaMes(d) : `${diaMes(d)}/${anoDe(d)}`) : '—');
     const v = (x) => `<span class="nw">${brl(x)}</span>`;
     const linha = (e) => {
       const pago = falta(e) <= 0.004;
@@ -568,7 +581,7 @@ export function createFin(ctx) {
         <label class="field"><span>Saiu de</span><select name="contaId" required>${contaOptions(e.contaId || '')}</select></label>
       </div>
       <div class="row2">
-        <label class="field"><span>Data</span><input type="date" name="data" value="${e.data || U.todayStr()}"></label>
+        <label class="field"><span>Data</span><input type="date" name="data" value="${esc(e.data || U.todayStr())}"></label>
         <span></span>
       </div>
       <label class="field"><span>Observação <em>opcional</em></span><input name="obs" maxlength="300" autocomplete="off" value="${esc(e.obs || '')}"></label>
@@ -1167,7 +1180,7 @@ export function createFin(ctx) {
     const k = ehAssin(e) && e.cartaoId && cartaoById(e.cartaoId);
     const extra = ehAssin(e) ? (k ? ` <small class="muted">${esc(k.nome)}</small>` : ' <small class="fin-sem-k">escolha o cartão</small>') : '';
     const fim = e.ultParcela ? ` <small class="muted">${ehAssin(e) ? 'última' : 'até'} ${esc(mesCurto(e.ultParcela))}</small>` : '';
-    return `<li><button type="button" data-action="fin-edit-estim" data-id="${e.id}"><span class="fin-estim-dia">${e.dia ? `dia ${e.dia}` : '—'}</span>
+    return `<li><button type="button" data-action="fin-edit-estim" data-id="${e.id}"><span class="fin-estim-dia">${Number(e.dia) ? `dia ${Number(e.dia)}` : '—'}</span>
       <span class="grow">${esc(e.motivo)}${extra}${fim}</span><strong>${brl(e.valor)}</strong></button></li>`;
   }
   // Assinaturas do cartão: só para saber o que cai todo mês. Não somam na estimativa.
@@ -1280,7 +1293,7 @@ export function createFin(ctx) {
         <span class="muted sm">${esc(sub.join(' · '))}</span>`;
       return x.id === '_sem'
         ? `<li><div class="fin-hora-row">${corpo}</div></li>`
-        : `<li><button type="button" class="fin-hora-row" data-action="fin-hora-cli" data-cli="${x.id}" title="Ver as receitas deste cliente">${corpo}</button></li>`;
+        : `<li><button type="button" class="fin-hora-row" data-action="fin-hora-cli" data-cli="${esc(x.id)}" title="Ver as receitas deste cliente">${corpo}</button></li>`;
     };
 
     return `${chips}
@@ -1418,12 +1431,12 @@ export function createFin(ctx) {
         <label class="field"><span>${tipo === 'entrada' ? 'Entrou em' : 'Saiu de'}</span><select name="onde" required data-fin-onde>${ondeOptions(base, tipo)}</select></label>
       </div>
       <div class="row2" data-sem-cartao ${k ? 'hidden' : ''}>
-        <label class="field"><span>Data</span><input type="date" name="data" value="${t.data || U.todayStr()}"></label>
+        <label class="field"><span>Data</span><input type="date" name="data" value="${esc(t.data || U.todayStr())}"></label>
         <span></span>
       </div>
       <div data-com-cartao ${k ? '' : 'hidden'}>
         <div class="row2">
-          <label class="field"><span>Dia da compra</span><input type="date" name="compra" value="${t.dataCompra || (editing ? '' : U.todayStr())}" data-fin-compra></label>
+          <label class="field"><span>Dia da compra</span><input type="date" name="compra" value="${esc(t.dataCompra || (editing ? '' : U.todayStr()))}" data-fin-compra></label>
           <label class="field"><span>Fatura</span><select name="fatura">${(() => {
             const kk = k || F().cartoes[0];
             return kk ? faturaOptions(kk, (editing && t.data?.slice(0, 7)) || faturaPadrao(kk, t.dataCompra || U.todayStr())) : '';
@@ -1447,7 +1460,7 @@ export function createFin(ctx) {
         <span data-real-label>${k ? 'Fatura já paga' : tipo === 'entrada' ? 'Já recebi' : 'Já paguei'}</span></label>
       <label class="field"><span>Observação <em>opcional</em></span><input name="obs" maxlength="300" autocomplete="off" value="${esc(t.obs || '')}"></label>
       ${editing && tipo === 'saida' && ehVariavel(t) ? `<div class="fin-itens" data-itens-box>${itensHTML(t)}</div>` : ''}
-      ${t.grupo && editing ? `<p class="hint">Parcela ${t.parcela} de ${t.parcelas}. Mudanças valem só para esta parcela.</p>` : ''}
+      ${t.grupo && editing ? `<p class="hint">Parcela ${Number(t.parcela) || 1} de ${Number(t.parcelas) || 1}. Mudanças valem só para esta parcela.</p>` : ''}
       ${modalFoot(editing ? 'fin-del' : '', t.id)}
     </form>`);
     if (editing) modalDel('tx');
@@ -1576,7 +1589,7 @@ export function createFin(ctx) {
       </div>
       <div class="row2">
         <label class="field"><span>Valor</span><input name="valor" required inputmode="decimal" autocomplete="off" placeholder="0,00" value="${valorInput(t.valor)}"></label>
-        <label class="field"><span>Data</span><input type="date" name="data" value="${t.data || U.todayStr()}"></label>
+        <label class="field"><span>Data</span><input type="date" name="data" value="${esc(t.data || U.todayStr())}"></label>
       </div>
       <label class="switch-row"><input type="checkbox" name="realizado" ${t.realizado ?? true ? 'checked' : ''}><span class="switch" aria-hidden="true"></span><span>Já foi feita</span></label>
       ${modalFoot(editing ? 'fin-del' : '', t.id)}
@@ -1652,8 +1665,8 @@ export function createFin(ctx) {
         <label class="field"><span>A fatura sai de</span><select name="contaId">${F().contas.map((c) => opt(c.id, c.nome, k.contaId)).join('')}</select></label>
       </div>
       <div class="row2">
-        <label class="field"><span>Fecha no dia</span><input type="number" name="fecha" min="1" max="31" inputmode="numeric" value="${k.fecha || 3}"></label>
-        <label class="field"><span>Vence no dia</span><input type="number" name="venc" min="1" max="31" inputmode="numeric" value="${k.venc || 10}"></label>
+        <label class="field"><span>Fecha no dia</span><input type="number" name="fecha" min="1" max="31" inputmode="numeric" value="${Number(k.fecha) || 3}"></label>
+        <label class="field"><span>Vence no dia</span><input type="number" name="venc" min="1" max="31" inputmode="numeric" value="${Number(k.venc) || 10}"></label>
       </div>
       <p class="hint">Compra feita depois do fechamento cai na fatura seguinte.</p>
       ${corField(k.cor || CORES[0])}
@@ -1741,10 +1754,10 @@ export function createFin(ctx) {
       <label class="field"><span>Motivo</span><input name="motivo" required maxlength="80" autocomplete="off" value="${esc(e.motivo || '')}" placeholder="Ex.: Conta de luz" autofocus></label>
       <div class="row2">
         <label class="field"><span>Valor</span><input name="valor" required inputmode="decimal" autocomplete="off" value="${valorInput(e.valor)}" placeholder="0,00"></label>
-        <label class="field"><span>Dia <em>opcional</em></span><input type="number" name="dia" min="1" max="31" inputmode="numeric" value="${e.dia || ''}"></label>
+        <label class="field"><span>Dia <em>opcional</em></span><input type="number" name="dia" min="1" max="31" inputmode="numeric" value="${Number(e.dia) || ''}"></label>
       </div>
       <div class="row2">
-        <label class="field"><span>Última parcela <em>opcional</em></span><input type="month" name="ultParcela" value="${e.ultParcela || ''}"></label>
+        <label class="field"><span>Última parcela <em>opcional</em></span><input type="month" name="ultParcela" value="${esc(String(e.ultParcela || '').slice(0, 7))}"></label>
         <span></span>
       </div>
       ${modalFoot(editing ? 'fin-del' : '', e.id)}
@@ -1763,7 +1776,7 @@ export function createFin(ctx) {
       <label class="field"><span>Nome</span><input name="motivo" required maxlength="80" autocomplete="off" value="${esc(e.motivo || '')}" placeholder="Ex.: Vivo, Google Drive" autofocus></label>
       <div class="row2">
         <label class="field"><span>Valor por mês</span><input name="valor" required inputmode="decimal" autocomplete="off" value="${valorInput(e.valor)}" placeholder="0,00"></label>
-        <label class="field"><span>Dia da cobrança</span><input type="number" name="dia" min="1" max="31" inputmode="numeric" value="${e.dia || ''}"></label>
+        <label class="field"><span>Dia da cobrança</span><input type="number" name="dia" min="1" max="31" inputmode="numeric" value="${Number(e.dia) || ''}"></label>
       </div>
       <div class="row2">
         <label class="field"><span>Cartão</span><select name="cartaoId" required>${e.cartaoId ? '' : '<option value="">Escolha…</option>'}${F()
@@ -1771,7 +1784,7 @@ export function createFin(ctx) {
           .join('')}</select></label>
         <label class="field"><span>Descrição</span><select name="catId">${catOptions(e.catId || '', 'saida')}</select></label>
       </div>
-      <label class="field"><span>Última cobrança <em>opcional</em></span><input type="month" name="ultParcela" value="${e.ultParcela || ''}"></label>
+      <label class="field"><span>Última cobrança <em>opcional</em></span><input type="month" name="ultParcela" value="${esc(String(e.ultParcela || '').slice(0, 7))}"></label>
       <p class="hint">Entra sozinha em cada fatura, até a que está em uso. Mudar o valor vale para as próximas.</p>
       ${
         editing
@@ -1888,7 +1901,7 @@ export function createFin(ctx) {
       ${
         cats.length > 1
           ? `<label class="field"><span>Descrição</span><select data-fin-fat-cat="${k.id}"><option value="">Todas (${todas.length})</option>${cats
-              .map(([c, v]) => `<option value="${c}" ${c === fatFiltro.cat ? 'selected' : ''}>${esc(nomeCat(c))} · ${brl(v)}</option>`)
+              .map(([c, v]) => `<option value="${esc(c)}" ${c === fatFiltro.cat ? 'selected' : ''}>${esc(nomeCat(c))} · ${brl(v)}</option>`)
               .join('')}</select></label>`
           : ''
       }
@@ -1900,9 +1913,11 @@ export function createFin(ctx) {
   // Exportar para o Notion (CSV com as colunas do banco "Transação")
   // -------------------------------------------------------------------------
 
+  // Texto que começa com = + - @ viraria fórmula ao abrir o arquivo numa planilha: ganha um apóstrofo na frente (número fica como está).
   const csvCel = (v) => {
-    const s = String(v ?? '');
-    return /[",\n;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    let s = String(v ?? '');
+    if (/^[=+\-@\t\r]/.test(s) && !/^-?\d+([.,]\d+)?$/.test(s)) s = `'${s}`;
+    return /[",\n\r;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   const csv = (linhas) => '﻿' + linhas.map((l) => l.map(csvCel).join(',')).join('\n');
   function baixar(nome, conteudo) {
@@ -1974,12 +1989,44 @@ export function createFin(ctx) {
 
   let planoImport = null;
 
+  // Confere o arquivo campo a campo antes de mostrar ou gravar qualquer coisa:
+  // só passa texto, número, data e cor no formato certo. O resto é descartado.
+  function limpaImport(d) {
+    const lista = (v) => (Array.isArray(v) ? v.filter((x) => x && typeof x === 'object' && !Array.isArray(x)) : []);
+    const txt = (v, max = 300) => (typeof v === 'string' || typeof v === 'number' ? String(v).trim().slice(0, max) : '');
+    const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+    const dia = (v, padrao) => (Math.round(Number(v)) >= 1 && Math.round(Number(v)) <= 31 ? Math.round(Number(v)) : padrao);
+    const dataOk = (v) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
+    const mesOk = (v) => (typeof v === 'string' && /^\d{4}-\d{2}$/.test(v) ? v : null);
+    const saldo = d.conferir && typeof d.conferir === 'object' ? d.conferir.saldoTotal : null;
+    return {
+      origem: txt(d.origem, 80),
+      conferir: saldo != null && Number.isFinite(Number(saldo)) ? { saldoTotal: Number(saldo) } : null,
+      contas: lista(d.contas).map((c) => ({ nome: txt(c.nome), cor: corOk(c.cor), arquivada: !!c.arquivada })).filter((c) => c.nome),
+      cartoes: lista(d.cartoes)
+        .map((k) => ({ nome: txt(k.nome), limite: Math.max(0, num(k.limite)), conta: txt(k.conta), fecha: dia(k.fecha, 3), venc: dia(k.venc, 10), cor: corOk(k.cor) }))
+        .filter((k) => k.nome),
+      categorias: lista(d.categorias).map((c) => ({ nome: txt(c.nome), grupo: GRUPOS.some(([g]) => g === c.grupo) ? c.grupo : 'variavel' })).filter((c) => c.nome),
+      clientes: lista(d.clientes).map((c) => ({ nome: txt(c.nome), notion: txt(c.notion) })).filter((c) => c.nome),
+      transacoes: lista(d.transacoes).map((t) => ({
+        nome: txt(t.nome), tipo: t.tipo === 'entrada' ? 'entrada' : 'saida', valor: num(t.valor), data: dataOk(t.data), venc: dataOk(t.venc),
+        conta: txt(t.conta), cartao: txt(t.cartao), categoria: txt(t.categoria), cliente: txt(t.cliente), realizado: !!t.realizado, obs: txt(t.obs, 2000),
+      })),
+      transferencias: lista(d.transferencias).map((t) => ({ nome: txt(t.nome), valor: num(t.valor), data: dataOk(t.data), de: txt(t.de), para: txt(t.para), realizado: !!t.realizado })),
+      estimativas: lista(d.estimativas)
+        .map((e) => ({ motivo: txt(e.motivo), valor: num(e.valor), dia: dia(e.dia, null), onde: e.onde === 'cartao' ? 'cartao' : 'conta', ultParcela: mesOk(e.ultParcela) }))
+        .filter((e) => e.motivo),
+    };
+  }
+
   async function importar(data) {
     if (!S.fin) await load();
     const req = ['contas', 'transacoes'];
-    if (req.some((k) => !Array.isArray(data[k]))) throw new Error('Arquivo de finanças incompleto.');
+    if (!data || typeof data !== 'object' || req.some((k) => !Array.isArray(data[k]))) throw new Error('Arquivo de finanças incompleto.');
+    data = limpaImport(data);
+    if (!data.contas.length) throw new Error('Arquivo de finanças incompleto.');
     // Conferência do saldo antes de gravar.
-    const sal = {};
+    const sal = Object.create(null);
     for (const t of data.transacoes) if (t.realizado && t.conta) sal[t.conta] = (sal[t.conta] || 0) + (t.tipo === 'entrada' ? 1 : -1) * t.valor;
     for (const t of data.transferencias || []) {
       if (!t.realizado) continue;
@@ -1995,7 +2042,7 @@ export function createFin(ctx) {
     const datas = data.transacoes.map((t) => t.data).filter(Boolean).sort();
     openModal(`<div class="modal-body fin-form">
       ${modalHead('Importar finanças')}
-      <p class="muted sm">Origem: ${esc(data.origem || 'arquivo')}. Lançamentos de ${datas.length ? `${diaMes(datas[0])}/${datas[0].slice(0, 4)} a ${diaMes(datas.at(-1))}/${datas.at(-1).slice(0, 4)}` : '—'}.</p>
+      <p class="muted sm">Origem: ${esc(data.origem || 'arquivo')}. Lançamentos de ${datas.length ? `${diaMes(datas[0])}/${anoDe(datas[0])} a ${diaMes(datas.at(-1))}/${anoDe(datas.at(-1))}` : '—'}.</p>
       <ul class="fin-contas imp-fin">
         <li><span class="grow">Lançamentos</span><strong>${data.transacoes.length}</strong></li>
         <li><span class="grow">Transferências</span><strong>${(data.transferencias || []).length}</strong></li>
@@ -2022,8 +2069,9 @@ export function createFin(ctx) {
     const ops = [];
     // Nome de cada conta de antes: os empréstimos (que ficam) passam para a conta nova de mesmo nome.
     const nomeConta = Object.fromEntries(F().contas.map((c) => [c.id, c.nome]));
-    // Apaga o que existe (substituir).
-    for (const [k, col] of Object.entries(COLS)) if (k !== 'emp') for (const d of F()[k]) ops.push({ type: 'delete', col, id: d.id });
+    // O que existe sai (substituir), mas só depois de o novo estar gravado: se cair no meio, nada se perde.
+    const apagar = [];
+    for (const [k, col] of Object.entries(COLS)) if (k !== 'emp') for (const d of F()[k]) apagar.push({ type: 'delete', col, id: d.id });
     const id = {};
     const novo = (k, nome) => (id[`${k}:${nome}`] = U.newId());
     const ref = (k, nome) => (nome ? id[`${k}:${nome}`] || null : null);
@@ -2038,7 +2086,7 @@ export function createFin(ctx) {
     );
     (data.categorias || []).forEach((c, ordem) => add('cats', { id: novo('cat', c.nome), nome: c.nome, grupo: c.grupo || 'variavel', ordem }));
     // Clientes: liga aos que já existem (pelo nome) e cria os que faltam como finalizados.
-    const cliId = {};
+    const cliId = new Map();
     for (const c of p.clientes) {
       let cli = S.clients.find((x) => norm(x.nome) === norm(c.nome));
       if (!cli) {
@@ -2049,13 +2097,13 @@ export function createFin(ctx) {
         cli.notionNome = c.notion;
         ops.push({ type: 'update', col: 'clients', id: cli.id, data: { notionNome: c.notion } });
       }
-      cliId[c.nome] = cli.id;
+      cliId.set(c.nome, cli.id);
     }
     const agora = Date.now();
     for (const t of data.transacoes) {
       add('tx', {
         id: U.newId(), nome: t.nome, tipo: t.tipo === 'entrada' ? 'entrada' : 'saida', valor: r2(t.valor), data: t.data, venc: t.venc || null,
-        contaId: ref('conta', t.conta), cartaoId: ref('cartao', t.cartao), catId: ref('cat', t.categoria), clienteId: (t.cliente && cliId[t.cliente]) || null,
+        contaId: ref('conta', t.conta), cartaoId: ref('cartao', t.cartao), catId: ref('cat', t.categoria), clienteId: (t.cliente && cliId.get(t.cliente)) || null,
         realizado: !!t.realizado, obs: t.obs || null, noNotion: true, importado: true, criadoEm: agora,
       });
     }
@@ -2074,7 +2122,7 @@ export function createFin(ctx) {
     closeModal();
     toast('Importando… não feche o app.');
     try {
-      await db.batch(ops);
+      await db.batch([...ops, ...apagar]);
     } catch (err) {
       console.error(err);
       toast('A importação falhou no meio. Abra Finanças de novo e importe outra vez.');

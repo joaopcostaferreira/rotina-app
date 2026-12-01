@@ -96,7 +96,7 @@ Para ligar o envio com o app fechado (uma vez só):
 | **Painel** | Progresso do dia, o que está planejado para agora e o próximo, pendências, progresso por categoria e cliente, últimos 7 dias. É a tela inicial no computador. |
 | **Hoje** | A agenda do dia com os horários e uma linha vermelha no "agora". Cada tarefa tem o ✓ de concluir, o cronômetro (▶ / ⏸) e o botão de notas. Ao pausar, aparece ao lado o ✓ **Finalizou?** para confirmar que terminou. As horas com tarefa ficam maiores e as vazias ficam compactas. Tarefas sem horário ficam na coluna "Sem horário". Navegue entre os dias com ‹ ›. |
 | **Calendário** | Mês inteiro com o progresso de cada dia. Ao clicar num dia, aparece a lista das tarefas dele com os horários. Dá para adicionar tarefas avulsas ou remover tarefas da rotina **só daquele dia** (dá para restaurar). |
-| **Diário** | Uma folha por dia para ideias, brainstorming e anotações livres, com busca. |
+| **Anotações** | Bloco de notas com título, texto e arquivos anexados (documentos, fotos e PDFs, até 50 MB cada). As anotações podem ficar soltas ou em grupos (ex.: "Documentos João"). Tem busca. |
 | **Rotina** | Tarefas fixas que se repetem por dia da semana (seg a dom), sempre com horário. Elas aparecem sozinhas na lista de cada dia. |
 | **Clientes** | Clientes do Trabalho, cada um com as próprias tarefas fixas e avulsas e o histórico. Ao criar uma tarefa (fixa ou do dia) na categoria Trabalho, aparece o campo **Cliente** (opcional) para ligar a tarefa a ele. |
 | **Relatórios** | Quanto tempo do cronômetro foi para cada coisa: pizza por categoria, pizza por cliente (só Trabalho), barras de tempo por dia e as tarefas que mais tomaram tempo. Escolha Hoje, 7 dias ou Mês (com ‹ › para ver meses anteriores). Passe o mouse numa fatia para ver o tempo e a % dela. Tocar numa barra abre o dia no calendário. |
@@ -111,7 +111,9 @@ Para ligar o envio com o app fechado (uma vez só):
 - **Cronômetro (opcional)**: o botão ▶ em cada tarefa marca quanto tempo você leva nela. Pode pausar e continuar quantas vezes quiser. Iniciar outra tarefa pausa a anterior, e concluir a tarefa para o cronômetro. Ao pausar, o ✓ **Finalizou?** aparece ao lado para concluir com um toque. O total aparece em cada categoria/cliente, no Painel e na tela **Relatórios**. Esqueceu de pausar? Edite a tarefa e corrija o "Tempo gasto".
 - **Notas da tarefa**: toque no nome de uma tarefa para abrir o painel dela, com o cronômetro, um bloco de notas que salva sozinho (o que foi feito, onde errou, o que melhorar; o botão "Usar modelo" preenche essas perguntas) e os botões Concluir e Editar.
 - **Histórico do cliente**: em Clientes, o botão "Histórico" mostra, dia por dia, as tarefas feitas, o tempo gasto e as notas daquele cliente.
-- **Diário**: uma folha por dia para ideias e brainstorming. Salva sozinho e tem busca.
+- **Anotações**: cada anotação tem título, texto e arquivos. Salva sozinho e tem busca (título, texto, nome do arquivo e do grupo).
+  - **Arquivos**: botão "Anexar", arrastar para a anotação ou colar uma imagem. Até 50 MB por arquivo, 30 arquivos por anotação e 900 MB no total. Precisa de internet para subir e para abrir.
+  - **Grupos**: crie em "Novo grupo". Para guardar uma anotação num grupo, arraste para cima dele, use "Selecionar" → "Mover para grupo" ou escolha o grupo dentro da anotação. Excluir um grupo não apaga as anotações.
 - Horário é **obrigatório na rotina semanal** e **opcional** nas tarefas avulsas do dia. Só tarefas com horário podem ter aviso.
 - Ao abrir um dia, o app gera as tarefas da rotina daquele dia da semana que ainda não existem.
 - Marcar como concluído altera só a tarefa daquele dia, nunca a rotina.
@@ -127,7 +129,7 @@ Em **Ajustes › Importar e exportar**:
   - Tarefas fixas iguais às que você já tem são puladas.
   - Importar o mesmo arquivo de novo não duplica as tarefas avulsas.
   - Opção **"Substituir minha rotina semanal atual"**: remove as tarefas fixas de hoje em diante. O histórico dos dias passados fica.
-- **Baixar backup**: baixa tudo (categorias, clientes, rotina, tarefas avulsas, diário e histórico com tempo e notas) num arquivo `.json`, no mesmo formato.
+- **Baixar backup**: baixa tudo (categorias, clientes, rotina, tarefas avulsas, anotações e histórico com tempo e notas) num arquivo `.json`, no mesmo formato. Os arquivos anexados às anotações não entram no backup (vai só o nome de cada um): eles ficam guardados na sua conta.
 
 ### Formato do arquivo (`rotina-import`)
 
@@ -147,7 +149,7 @@ Arquivo JSON. Todas as listas são opcionais.
   "tarefas": [
     { "titulo": "Enviar orçamento", "data": "2026-10-21", "categoria": "Trabalho", "cliente": "Dorys", "horario": "14:00", "notas": "" }
   ],
-  "diario": [{ "data": "2026-10-19", "texto": "Ideias do dia…" }]
+  "diario": [{ "data": "2026-10-19", "titulo": "Ideias", "texto": "Ideias do dia…", "grupo": "Trabalho" }]
 }
 ```
 
@@ -170,7 +172,9 @@ Os dados de cada pessoa ficam dentro de `users/{uid}`, e cada documento também 
 | `users/{uid}/clients/{id}` | nome, categoriaId, observacoes |
 | `users/{uid}/recurringTasks/{id}` | titulo, categoriaId, clienteId?, diasDaSemana [0–6], horario, duracao?, aviso, avisoAntes, inicio |
 | `users/{uid}/dailyTasks/{id}` | titulo, categoriaId, clienteId?, data (AAAA-MM-DD), horario?, duracao?, aviso, avisoAntes, tempoGasto (segundos), cronometroInicio?, notas?, concluido, origem ('fixa' \| 'avulsa'), recurringTaskId?, removido |
-| `users/{uid}/journal/{AAAA-MM-DD}` | data, texto, atualizadoEm: o Diário (uma folha por dia) |
+| `users/{uid}/journal/{id}` | data, titulo, texto, grupoId?, anexos [{ id, nome, mime, tamanho, partes, mini? }], criadoEm, atualizadoEm: as Anotações (as antigas têm a data como id) |
+| `users/{uid}/journalGroups/{id}` | nome, criadoEm: os grupos das Anotações |
+| `users/{uid}/arquivos/{id}/partes/{n}` | b (bytes), uid: os arquivos anexados, cortados em partes de 900 KB |
 | `users/{uid}/devices/{id}` | token, nome (ex.: "Android · Chrome"), atualizadoEm: aparelhos que recebem avisos |
 | `users/{uid}/notifLog/{chave}` | data, tipo, origem: avisos já enviados (evita repetir; apagados após 2 dias) |
 
@@ -182,6 +186,7 @@ css/styles.css          visual (claro/escuro, desktop e celular)
 js/app.js               telas e regras do app
 js/store.js             acesso ao Firebase (ou ao navegador no modo demonstração)
 js/firebase-config.js   ← cole aqui a configuração do seu projeto Firebase
+js/notas.js             tela Anotações (título, arquivos e grupos)
 js/utils.js, icons.js   funções auxiliares e ícones
 manifest.webmanifest    dados para instalar no celular
 sw.js                   permite abrir offline e recebe os avisos com o app fechado
@@ -190,6 +195,16 @@ firestore.rules         regras de segurança do banco (colar no Firebase)
 notificacoes/           script que envia os avisos (roda no GitHub Actions)
 .github/workflows/      agendamento do envio a cada 5 minutos
 ```
+
+## Segurança
+
+- **Quem entra**: só os e-mails liberados na coleção `permitidos`, com login Google. Sem login, o banco recusa qualquer leitura ou gravação.
+- **Cada conta só vê o que é dela**: as regras do Firestore (`firestore.rules`) valem para tarefas, finanças, anotações e arquivos.
+- **Arquivos anexados**: trafegam por HTTPS, ficam criptografados nos servidores do Google e o conteúdo deles não é copiado para o aparelho (nem pelo modo offline).
+- **Política de conteúdo (CSP)** no `index.html`: o navegador só roda os scripts do próprio app e do Firebase. Código colado dentro de um texto, nome de arquivo ou backup importado não executa.
+- **Sair da conta** apaga a cópia offline dos dados naquele aparelho.
+- O app não abre dentro de outra página (proteção contra clique enganoso).
+- O que depende de você: ativar a **verificação em duas etapas** na conta Google e no GitHub.
 
 ## Testar no computador (opcional)
 

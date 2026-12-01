@@ -29,6 +29,8 @@ export function createExtras(ctx) {
     const salvas = S.datasCats || [];
     const out = CATS_PADRAO.map((d) => ({ ...d, ...(salvas.find((s) => s.id === d.id) || {}) }));
     for (const s of salvas) if (!CATS_PADRAO.some((d) => d.id === s.id)) out.push(s);
+    // A cor entra direto no HTML: só passa no formato #rrggbb.
+    for (const c of out) if (!(typeof c.cor === 'string' && /^#[0-9a-f]{3,8}$/i.test(c.cor))) c.cor = '#94a3b8';
     return out
       .filter((c) => !c.excluida && c.nome)
       .sort((a, b) => (a.ordem ?? 50) - (b.ordem ?? 50) || a.nome.localeCompare(b.nome, 'pt-BR'));
@@ -141,7 +143,7 @@ export function createExtras(ctx) {
         <span class="aniv-bolo">${icon(c.icone)}</span>
         <div><p class="muted sm">${prox.p.dias === 0 ? 'Hoje' : 'Próxima data'}</p>
           <p class="aniv-dest-nome">${esc(tx.tit)}</p>
-          <p class="muted sm">${prox.p.dias === 0 ? 'É hoje!' : `${faltaTxt(prox.p.dias)} · ${SEMANA[prox.p.d.getDay()]}, ${prox.a.dia} de ${MESES[prox.a.mes - 1]}`}${tx.anos ? ` · ${tx.anos}` : ''}</p></div>
+          <p class="muted sm">${prox.p.dias === 0 ? 'É hoje!' : `${faltaTxt(prox.p.dias)} · ${SEMANA[prox.p.d.getDay()]}, ${Number(prox.a.dia)} de ${esc(MESES[prox.a.mes - 1])}`}${tx.anos ? ` · ${tx.anos}` : ''}</p></div>
       </section>`;
     }
     return `${head}
@@ -176,7 +178,7 @@ export function createExtras(ctx) {
           <option value="">—</option>${MESES.map((m, i) => `<option value="${i + 1}" ${i + 1 === a.mes ? 'selected' : ''}>${m}</option>`).join('')}</select></label>
       </div>
       <label class="field"><span data-aniv-ano-lbl>${anoLbl(catId)}</span>
-        <input name="ano" type="number" inputmode="numeric" min="1900" max="${new Date().getFullYear() + 1}" value="${a.ano || ''}"></label>
+        <input name="ano" type="number" inputmode="numeric" min="1900" max="${new Date().getFullYear() + 1}" value="${Number(a.ano) || ''}"></label>
       <label class="field"><span>Observação <em>opcional</em></span><input name="obs" maxlength="80" autocomplete="off" value="${esc(a.obs || '')}" placeholder="Ex.: primo, cliente, igreja"></label>
       ${modalFoot(editing ? 'aniv-del' : '', a.id)}
     </form>`);
