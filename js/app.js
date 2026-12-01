@@ -142,6 +142,23 @@ const servicosOf = (c) => (c?.servicos || []).filter(Boolean);
 // Categorias com lista própria (ex.: Cursos → Inglês, Fotografia) e tarefas opcionais ao iniciar (ex.: Estudar, Praticar).
 const allItens = (cat) => (cat && !isWork(cat.id) ? (cat.itens || []).filter((i) => i?.nome) : []);
 const itensOf = (cat) => allItens(cat).filter((i) => !i.oculto);
+// "Outra coisa" ao iniciar entra na Lista da categoria (aparece em Editar categoria). Nome que já existe é reaproveitado.
+function itemNaLista(k, nome, ops = null) {
+  nome = String(nome || '').trim().slice(0, 60);
+  if (!k || isWork(k.id) || !nome) return null;
+  const velho = allItens(k).find((x) => norm(x.nome) === norm(nome));
+  if (velho && !velho.oculto) return velho;
+  const it = velho ? { ...velho, oculto: false } : { id: U.newId(), nome };
+  const lista = (k.itens || []).filter((x) => x && x.id !== it.id);
+  const pos = lista.findIndex((x) => x.oculto);
+  if (pos < 0) lista.push(it);
+  else lista.splice(pos, 0, it);
+  k.itens = lista;
+  const op = db.update('categories', k.id, { itens: k.itens });
+  if (ops) ops.push(op);
+  else persist(op);
+  return it;
+}
 const listCats = () => ativas().filter((c) => itensOf(c).length);
 const itemOf = (t) => (t?.itemId ? allItens(catById(t.categoriaId)).find((i) => i.id === t.itemId) : null);
 const subsOf = (cat) => (cat?.subtarefas || []).filter(Boolean);
@@ -449,6 +466,14 @@ async function loadAll() {
   S.clients = clients;
   S.recurring = recurring;
   sortCats();
+  for (const k of S.categories) {
+    const sug = Array.isArray(k.sugestoes) ? k.sugestoes.filter((x) => typeof x === 'string' && x.trim()) : [];
+    if (!k.sugestoes || isWork(k.id)) continue;
+    const ops = [];
+    [...sug].reverse().forEach((nome) => itemNaLista(k, nome, ops));
+    k.sugestoes = null;
+    persist(db.update('categories', k.id, { itens: k.itens || [], sugestoes: null }));
+  }
   applyTheme();
 
   const u = S.user;
@@ -2109,27 +2134,26 @@ function openStart({ cli, cat, item, bloco, dia } = {}) {
     return;
   }
   if (k) {
-    // Trabalho: os clientes. Categoria com lista (ex.: Cursos): os itens dela.
-    if (isWork(k.id) || itensOf(k).length) {
-      const clis = isWork(k.id) ? startClients() : [];
-      const btns = isWork(k.id)
-        ? clis.map((x) => `<button type="button" class="pick" data-action="start-pick" data-cli="${x.id}" data-bloco="${bloco || ''}" data-dia="${dia}"><i class="dot" style="--c:${k.cor}"></i>${esc(x.nome)}</button>`).join('')
-        : itensOf(k).map((x) => `<button type="button" class="pick" data-action="start-pick" data-cat="${k.id}" data-item="${x.id}" data-bloco="${bloco || ''}" data-dia="${dia}"><i class="dot" style="--c:${k.cor}"></i>${esc(x.nome)}</button>`).join('');
+    // Trabalho: os clientes.
+    if (isWork(k.id)) {
+      const btns = startClients()
+        .map((x) => `<button type="button" class="pick" data-action="start-pick" data-cli="${x.id}" data-bloco="${bloco || ''}" data-dia="${dia}"><i class="dot" style="--c:${k.cor}"></i>${esc(x.nome)}</button>`)
+        .join('');
       openModal(`<div class="modal-body start">
         <header class="modal-head">${back}<h2>${esc(k.nome)}</h2>${conjBtn(k, bloco, dia)}${fechar}</header>
-        <h3 class="pick-title">${isWork(k.id) ? 'Qual cliente?' : 'Qual?'}</h3>
+        <h3 class="pick-title">Qual cliente?</h3>
         ${btns ? grid(btns) : '<p class="muted">Nenhum cliente ativo. Cadastre em Clientes.</p>'}
       </div>`);
       return;
     }
-    // Categoria sem lista (ex.: Religião, Saúde): o que vai fazer? Os nomes usados antes viram botões.
-    const sug = (k.sugestoes || []).filter(Boolean);
+    // Outras categorias: os itens da Lista viram botões; "Outra coisa" cria um item novo na Lista.
+    const its = itensOf(k);
     openModal(`<div class="modal-body start" data-start-cat="${k.id}" data-start-bloco="${bloco || ''}" data-start-dia="${dia}">
       <header class="modal-head">${back}<h2>${esc(k.nome)}</h2>${conjBtn(k, bloco, dia)}${fechar}</header>
       <h3 class="pick-title">O que você vai fazer?</h3>
-      ${sug.length ? grid(sug.map((x) => `<button type="button" class="pick" data-action="start-go" data-serv="${esc(x)}">${icon('play')}${esc(x)}</button>`).join('')) : ''}
+      ${its.length ? grid(its.map((x) => `<button type="button" class="pick" data-action="start-pick" data-cat="${k.id}" data-item="${x.id}" data-bloco="${bloco || ''}" data-dia="${dia}">${icon('play')}${esc(x.nome)}</button>`).join('')) : ''}
       <form class="pick-new" data-form="start-livre">
-        <input name="nome" maxlength="60" autocomplete="off" placeholder="${sug.length ? 'Outra coisa' : 'Ex.: Igreja'}" ${sug.length ? '' : 'autofocus'}>
+        <input name="nome" maxlength="60" autocomplete="off" placeholder="${its.length ? 'Outra coisa' : 'Ex.: Igreja'}" ${its.length ? '' : 'autofocus'}>
         <button type="submit" class="btn soft">${icon('plus')}Criar e iniciar</button>
       </form>
       <button type="button" class="pick soft start-so" data-action="start-go" data-serv="">${icon('play')}Não, só iniciar ${esc(k.nome)}</button>
@@ -2158,7 +2182,9 @@ function askComecei(p) {
   const conj = Array.isArray(p.conj) && p.conj.length ? p.conj : null;
   const nome = conj ? `Tarefa conjunta · ${conj.length}` : t ? t.titulo : c ? [p.servico || c.nome, p.pessoa].filter(Boolean).join(' · ') : [it?.nome, p.servico].filter(Boolean).join(' · ') || k?.nome || '';
   const sub = conj ? conjNomes(conj) : t ? taskSub(t) : c && p.servico ? c.nome : !it && p.servico ? k?.nome || '' : '';
-  const voltar = t ? '' : c ? `data-cli="${c.id}"` : `data-cat="${p.catId || ''}" data-item="${p.itemId || ''}"`;
+  // Voltar: item sem "tarefas da lista" não tem tela própria (abriria este "Comecei" de novo), então volta para a lista da categoria.
+  const voltaItem = it && subsOf(k).length ? it.id : '';
+  const voltar = t ? '' : `${c ? `data-cli="${c.id}"` : `data-cat="${p.catId || ''}" data-item="${voltaItem}"`} data-dia="${esc(p.dia || '')}"`;
   // Dia em que a tarefa fica (o da tarefa ou do bloco; sem nada, hoje). Dia passado: a hora não vem com a de agora.
   const dia = t?.data || p.dia || U.todayStr();
   const passado = dia < U.todayStr();
@@ -2289,13 +2315,13 @@ const conjNomes = (conj) =>
     .filter(Boolean)
     .join(' · ');
 
-// As opções da categoria: clientes (Trabalho), itens da lista ou os nomes já usados (categoria sem lista).
+// As opções da categoria: clientes (Trabalho) ou os itens da Lista.
 function conjOpcoes(k) {
   if (isWork(k.id)) return startClients().map((c) => ({ id: c.id, nome: c.nome }));
-  if (itensOf(k).length) return itensOf(k).map((x) => ({ id: x.id, nome: x.nome }));
-  return (k.sugestoes || []).filter(Boolean).map((x) => ({ id: x, nome: x }));
+  return itensOf(k).map((x) => ({ id: x.id, nome: x.nome }));
 }
-const conjLivre = (k) => !isWork(k.id) && !itensOf(k).length;
+// Sem o 2º passo (serviço de cada um): categoria sem "Tarefas da lista".
+const conjLivre = (k) => !isWork(k.id) && !subsOf(k).length;
 const conjSeguirTxt = (k, n) => (n < 2 ? 'Marque 2 ou mais' : conjLivre(k) ? `Iniciar ${n} juntos` : `Continuar com ${n}`);
 
 // 1º passo: marcar os vários.
@@ -2322,7 +2348,7 @@ function openConj() {
         : `<p class="muted sm">${isWork(k.id) ? 'Nenhum cliente ativo.' : 'Escreva abaixo o que vai fazer.'}</p>`
     }
     ${
-      livre
+      !isWork(k.id)
         ? `<form class="pick-new" data-form="conj-livre">
         <input name="nome" maxlength="60" autocomplete="off" placeholder="Outra coisa">
         <button type="submit" class="btn soft">${icon('plus')}Adicionar</button>
@@ -2443,7 +2469,6 @@ function conjParaComecei() {
   const C = S.conj;
   const k = catById(C?.cat);
   if (!k) return openStart();
-  if (conjLivre(k)) return askComecei({ conj: C.sel.map((nome) => ({ catId: k.id, servico: nome })), catId: k.id, bloco: C.bloco, dia: C.dia });
   if (!isWork(k.id) && !subsOf(k).length) return askComecei({ conj: C.sel.map((id) => ({ catId: k.id, itemId: id, servico: '' })), catId: k.id, bloco: C.bloco, dia: C.dia });
   return openConjServ();
 }
@@ -4463,19 +4488,14 @@ const FORMS = {
     return startTask({ ...p, inicio: ini, fim });
   },
 
-  // Tarefa conjunta, categoria sem lista: o nome novo entra nas sugestões e já fica marcado.
+  // Tarefa conjunta: o nome novo entra na Lista da categoria e já fica marcado.
   'conj-livre'(form) {
     const k = catById(S.conj?.cat);
     const nome = form.elements.nome.value.trim();
     if (!k) return closeModal();
     if (!nome) return form.elements.nome.focus();
-    const igual = (k.sugestoes || []).find((x) => norm(x) === norm(nome));
-    if (!igual) {
-      k.sugestoes = [nome, ...(k.sugestoes || [])].slice(0, 20);
-      persist(db.update('categories', k.id, { sugestoes: k.sugestoes }));
-    }
-    const id = igual || nome;
-    if (!S.conj.sel.includes(id)) S.conj.sel.push(id);
+    const it = itemNaLista(k, nome);
+    if (it && !S.conj.sel.includes(it.id)) S.conj.sel.push(it.id);
     openConj();
   },
 
@@ -4489,11 +4509,11 @@ const FORMS = {
     const k = catById(box.dataset.startCat);
     const nome = form.elements.nome.value.trim();
     if (!nome) return form.elements.nome.focus();
-    if (k && !(k.sugestoes || []).some((x) => norm(x) === norm(nome))) {
-      k.sugestoes = [nome, ...(k.sugestoes || [])].slice(0, 20);
-      persist(db.update('categories', k.id, { sugestoes: k.sugestoes }));
-    }
-    return askComecei({ catId: box.dataset.startCat, servico: nome, bloco: box.dataset.startBloco, dia: box.dataset.startDia });
+    const it = itemNaLista(k, nome);
+    if (!it) return askComecei({ catId: box.dataset.startCat, servico: nome, bloco: box.dataset.startBloco, dia: box.dataset.startDia });
+    // Com "Tarefas da lista", pergunta a tarefa como nos outros itens.
+    if (subsOf(k).length) return openStart({ cat: k.id, item: it.id, bloco: box.dataset.startBloco, dia: box.dataset.startDia });
+    return askComecei({ catId: k.id, itemId: it.id, bloco: box.dataset.startBloco, dia: box.dataset.startDia });
   },
 
   async daily(form) {
