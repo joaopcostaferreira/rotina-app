@@ -631,7 +631,7 @@ export function createFin(ctx) {
     const [esq, dir] = g.querySelectorAll(':scope > .fin-col');
     if (!esq || !dir) return;
     g.classList.remove('fin-eq');
-    g.querySelectorAll('.fin-estica').forEach((x) => x.classList.remove('fin-estica'));
+    g.querySelectorAll('.fin-estica').forEach((x) => x.classList.remove('fin-estica', 'fin-folga'));
     const mov = ['.fin-venc', '.fin-contasbox', '.fin-metas'].map((s) => g.querySelector(`:scope > .fin-col > ${s}`)).filter(Boolean);
     if (!LARGO.matches || !mov.length) return;
     const gap = parseFloat(getComputedStyle(esq).rowGap) || 0;
@@ -648,7 +648,10 @@ export function createFin(ctx) {
       if (!melhor || d < melhor.d - 0.5) melhor = { d, m, a, b };
     }
     mov.forEach((x, i) => ((melhor.m >> i) & 1 ? dir : esq).append(x));
-    (melhor.a <= melhor.b ? esq : dir).lastElementChild?.classList.add('fin-estica');
+    // Quando falta muito (160 px ou mais), o bloco esticado ganha o desenho alto (fin-folga), para não ficar um vazio dentro dele.
+    const alvo = (melhor.a <= melhor.b ? esq : dir).lastElementChild;
+    alvo?.classList.add('fin-estica');
+    if (melhor.d >= 160) alvo?.classList.add('fin-folga');
     g.classList.add('fin-eq');
   }
   LARGO.addEventListener('change', () => arrumar());
