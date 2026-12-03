@@ -6981,3 +6981,105 @@ button.bt-row:hover { background: var(--surface-2); }
   .bg-na { display: none; }
   .bg-kpis small { font-size: 12px; }
 }
+
+/* v53: documentos em carteirinha (Anotações) */
+.doc-list { list-style: none; margin: 0; padding: 4px 2px 8px; display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); grid-auto-rows: 1fr; gap: 12px; }
+.doc-list li { display: flex; min-width: 0; }
+.doc-list + .journal-sec, .grupos + .journal-sec { margin-top: 10px; }
+.doc-card { position: relative; isolation: isolate; overflow: hidden; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; min-width: 0; min-height: 152px; padding: 13px 14px 12px; border: 0; border-radius: 20px; background: linear-gradient(145deg, var(--d1), var(--d2)); color: #fff; font: inherit; text-align: left; box-shadow: 0 14px 22px -16px var(--d1); transition: transform 0.15s, box-shadow 0.15s; }
+.doc-card::before { content: ''; position: absolute; inset: 0; z-index: -1; background: radial-gradient(120% 85% at 100% 0%, rgb(255 255 255 / 0.24), transparent 62%); pointer-events: none; }
+button.doc-card { cursor: pointer; }
+button.doc-card:hover { transform: translateY(-2px); box-shadow: 0 18px 26px -16px var(--d1); }
+button.doc-card:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.doc-card .doc-marca { position: absolute; right: -20px; bottom: -24px; z-index: -1; width: 122px; height: 122px; stroke-width: 1.25; opacity: 0.17; transform: rotate(-12deg); pointer-events: none; }
+.doc-topo { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; margin-bottom: auto; padding-bottom: 14px; }
+.doc-ic { display: grid; place-items: center; width: 36px; height: 36px; flex: none; border-radius: 12px; background: rgb(255 255 255 / 0.2); }
+.doc-ic .i { width: 20px; height: 20px; }
+.doc-flag { flex: none; width: 27px; height: 18px; border-radius: 4px; box-shadow: 0 0 0 1.5px rgb(255 255 255 / 0.8); }
+.doc-tipo { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10.5px; font-weight: 750; letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.85; }
+.doc-nome { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; font-size: 15.5px; font-weight: 800; line-height: 1.2; }
+.doc-num { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; max-width: 100%; margin-top: 2px; overflow: hidden; overflow-wrap: anywhere; font-size: 13px; font-weight: 650; line-height: 1.25; letter-spacing: 0.04em; font-variant-numeric: tabular-nums; opacity: 0.94; }
+.doc-num.longo { font-size: 12px; letter-spacing: 0.01em; }
+.doc-pe { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; margin-top: 8px; }
+.doc-pe:not(:has(.doc-val, .doc-anx)) { display: none; }
+.doc-val { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 3px 9px; border-radius: 999px; background: rgb(0 0 0 / 0.24); font-size: 11.5px; font-weight: 700; }
+.doc-val.perto { background: #fde047; color: #422006; }
+.doc-val.vencido { background: #fee2e2; color: #991b1b; }
+.doc-anx { display: inline-flex; align-items: center; gap: 3px; flex: none; font-size: 12px; font-weight: 700; opacity: 0.92; }
+.doc-anx .i { width: 13px; height: 13px; }
+.doc-card .journal-check { position: absolute; top: 12px; right: 12px; border-color: rgb(255 255 255 / 0.85); background: rgb(0 0 0 / 0.18); color: var(--d1); }
+.doc-card.sel .journal-check { background: #fff; border-color: #fff; }
+.doc-card.sel { outline: 3px solid var(--accent); outline-offset: 2px; }
+.doc-card:has(.journal-check) .doc-flag { display: none; }
+/* Documento aberto: o cartão grande e os campos */
+.doc-layout { display: grid; gap: 16px; align-items: start; }
+.doc-card.grande { justify-self: center; width: 100%; max-width: 380px; aspect-ratio: 1.586; min-height: min-content; padding: 20px 22px 18px; border-radius: 24px; box-shadow: 0 22px 34px -22px var(--d1); }
+.doc-card.grande .doc-marca { right: -28px; bottom: -36px; width: 196px; height: 196px; stroke-width: 1.1; }
+.doc-card.grande .doc-ic { width: 44px; height: 44px; border-radius: 14px; }
+.doc-card.grande .doc-ic .i { width: 24px; height: 24px; }
+.doc-card.grande .doc-flag { width: 36px; height: 24px; border-radius: 5px; }
+.doc-card.grande .doc-tipo { font-size: 11.5px; }
+.doc-card.grande .doc-nome { font-size: 21px; }
+.doc-card.grande .doc-num { font-size: 16px; }
+.doc-card.grande .doc-num.longo { font-size: 15px; letter-spacing: 0.03em; }
+.doc-card.grande .doc-val { font-size: 12.5px; }
+.doc-page { display: grid; gap: 14px; padding: 18px; }
+.doc-campos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.doc-page .anexos { padding: 14px 0 0; }
+.doc-page .journal-foot { padding: 8px 0 0; }
+@media (min-width: 900px) {
+  .doc-layout { grid-template-columns: minmax(280px, 380px) minmax(0, 1fr); gap: 22px; }
+  .doc-card.grande { position: sticky; top: 18px; }
+}
+@media (max-width: 420px) {
+  .doc-campos { grid-template-columns: minmax(0, 1fr); }
+  .doc-page { padding: 14px; }
+  .doc-list { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .doc-card:not(.grande) { min-height: 146px; padding: 12px 12px 11px; border-radius: 18px; }
+  .doc-card:not(.grande) .doc-nome { font-size: 14.5px; }
+  .doc-card:not(.grande) .doc-num { font-size: 12.5px; letter-spacing: 0.02em; }
+  .doc-card:not(.grande) .doc-num.longo { font-size: 11.5px; letter-spacing: 0; }
+}
+/* Janela "Novo documento": um botão por tipo */
+.doc-sec { margin: 16px 0 8px; font-size: 12px; font-weight: 750; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.modal-head + .doc-sec { margin-top: 2px; }
+.doc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; }
+.doc-op { display: grid; justify-items: center; align-content: start; gap: 8px; min-width: 0; padding: 12px 6px 10px; border: 1px solid var(--border); border-radius: 16px; background: var(--surface); color: var(--text); font: inherit; font-size: 12.5px; font-weight: 650; line-height: 1.2; text-align: center; cursor: pointer; transition: border-color 0.15s, background 0.15s, transform 0.15s; }
+.doc-op:hover { border-color: var(--d2); background: color-mix(in srgb, var(--d2) 9%, var(--surface)); transform: translateY(-1px); }
+.doc-op:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.doc-op > span:last-child { overflow-wrap: anywhere; }
+.doc-op-ic { position: relative; display: grid; place-items: center; width: 46px; height: 46px; border-radius: 14px; background: linear-gradient(145deg, var(--d1), var(--d2)); color: #fff; }
+.doc-op-ic .i { width: 23px; height: 23px; }
+.doc-op-ic .doc-flag { position: absolute; right: -7px; bottom: -4px; width: 21px; height: 14px; border-radius: 3px; box-shadow: 0 0 0 2px var(--surface); }
+/* Grupo: nomes prontos, cor e imagem da pasta */
+.sug-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: -4px 0 12px; }
+.sug-chip { padding: 6px 12px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-2); color: var(--text); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.sug-chip:hover { border-color: var(--accent); color: var(--accent); }
+.grupo-img { display: flex; align-items: center; gap: 12px; }
+.grupo-foto { display: grid; place-items: center; width: 52px; height: 52px; flex: none; overflow: hidden; border: 1.5px dashed var(--border); border-radius: 14px; color: var(--muted); cursor: pointer; }
+.grupo-foto:has(img) { border: 0; }
+.grupo-foto img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.grupo-foto .i { width: 22px; height: 22px; }
+.grupo-ic.foto { width: 44px; height: 44px; overflow: hidden; background: none; box-shadow: 0 0 0 2px color-mix(in srgb, var(--c) 45%, transparent); }
+.grupo-ic.foto img { display: block; width: 100%; height: 100%; object-fit: cover; }
+/* Alto das Anotações com três botões: no celular eles descem e dividem a linha */
+.head-btns .btn.soft.doc-btn { width: auto; padding: 0 14px; }
+.head-btns .btn.soft.doc-btn > span { display: inline; }
+@media (max-width: 600px) {
+  .page-head.journal-head { flex-wrap: wrap; row-gap: 12px; }
+  .page-head.journal-head > div:first-child, .page-head.journal-head .head-btns { flex: 1 1 100%; }
+  .page-head.journal-head .head-btns .btn { flex: 1 1 auto; justify-content: center; padding: 0 8px; }
+}
+@media (max-width: 350px) {
+  .page-head.journal-head .head-btns .btn, .page-head:has(.daynav) .head-btns .btn.doc-btn { gap: 5px; padding: 0 6px; font-size: 13px; }
+}
+/* Janela "Novo documento" no celular: três por linha, para caber sem rolar muito */
+@media (max-width: 520px) {
+  .doc-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  .doc-op { gap: 6px; padding: 10px 4px 8px; font-size: 12px; }
+  .doc-op-ic { width: 42px; height: 42px; }
+  .doc-sec { margin: 12px 0 6px; }
+}
+@media (max-width: 350px) {
+  .doc-op { padding: 9px 2px 7px; font-size: 11.5px; letter-spacing: -0.01em; }
+}

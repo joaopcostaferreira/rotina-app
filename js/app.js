@@ -3666,13 +3666,13 @@ async function planImport(data) {
         if (!grupoId) {
           grupoId = U.newId();
           grupoMap.set(norm(grupo), grupoId);
-          plan.grupos.push({ id: grupoId, nome: grupo });
+          plan.grupos.push({ id: grupoId, nome: grupo, cor: NOTAS.corDoBackup(it) });
         }
       }
       // Sem título e sem grupo, a primeira do dia fica com o id do dia (como as anotações antigas).
       const id = !titulo && !grupoId && !usados.has(dia) ? dia : U.newId();
       usados.add(id);
-      plan.diario.push({ id, data: dia, titulo, texto, grupoId });
+      plan.diario.push({ id, data: dia, titulo, texto, grupoId, ...NOTAS.docDoBackup(it) });
     }
   }
   return plan;
@@ -3751,9 +3751,9 @@ async function applyImport(plan, substituir) {
   plan.tasks.forEach(({ concluido, removido, notas, ...t }) =>
     ops.push({ type: 'merge', col: 'dailyTasks', id: t.id, data: { ...t, ...(concluido ? { concluido } : {}), ...(notas ? { notas } : {}) } }));
   const agora = Date.now();
-  plan.grupos.forEach((g) => ops.push({ type: 'set', col: 'journalGroups', id: g.id, data: { nome: g.nome, criadoEm: agora } }));
+  plan.grupos.forEach((g) => ops.push({ type: 'set', col: 'journalGroups', id: g.id, data: { nome: g.nome, criadoEm: agora, ...(g.cor ? { cor: g.cor } : {}) } }));
   plan.diario.forEach((j) =>
-    ops.push({ type: 'set', col: 'journal', id: j.id, data: { data: j.data, titulo: j.titulo, texto: j.texto, grupoId: j.grupoId, anexos: [], criadoEm: agora, atualizadoEm: agora } }));
+    ops.push({ type: 'set', col: 'journal', id: j.id, data: { data: j.data, titulo: j.titulo, texto: j.texto, grupoId: j.grupoId, anexos: [], criadoEm: agora, atualizadoEm: agora, ...(j.doc ? { doc: j.doc, num: j.num, validade: j.validade } : {}) } }));
 
   // Grava primeiro e só depois diz que importou. Sem internet a gravação fica na fila do aparelho:
   // depois de alguns segundos o app segue, e o envio termina sozinho quando a conexão voltar.

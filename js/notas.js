@@ -14,6 +14,42 @@ const DATA_OK = /^\d{4}-\d{2}-\d{2}$/;
 const IMG_OK = /^image\/(png|jpeg|gif|webp|bmp|avif)$/;
 const MINI_OK = /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/;
 
+// Imagem pequena guardada no próprio registro (foto da pasta): só data: de imagem, com tamanho limitado.
+const imgOk = (v) => (typeof v === 'string' && v.length <= 90000 && /^data:image\/(png|webp|jpeg);base64,[A-Za-z0-9+/]+=*$/.test(v) ? v : null);
+
+// Documentos: [id, nome, sigla, grupo, cor 1, cor 2, símbolo, bandeira]. O cartão é um desenho do app para organizar,
+// não imita o documento oficial. Tipo novo entra aqui; o id não muda depois de usado (fica gravado no documento).
+const DOC_GRUPOS = [['pf', 'Pessoa física'], ['pass', 'Passaporte'], ['pj', 'Empresa']];
+const DOC_ROT = Object.fromEntries(DOC_GRUPOS);
+const DOCS = [
+  ['cnh', 'Carteira de Motorista', 'CNH', 'pf', '#0b6b46', '#1fb872', 'volante'],
+  ['rg', 'Carteira de Identidade', 'RG', 'pf', '#1e3a8a', '#3b82f6', 'identidade'],
+  ['cpf', 'CPF', 'CPF', 'pf', '#155e75', '#0ea5e9', 'pessoa'],
+  ['titulo', 'Título de Eleitor', 'Título', 'pf', '#854d0e', '#d99a06', 'urna'],
+  ['quitacao', 'Situação Eleitoral', 'Quitação', 'pf', '#3f6212', '#65a30d', 'medalha'],
+  ['reservista', 'Dispensa Militar', 'CDI', 'pf', '#3b4424', '#74843f', 'escudo'],
+  ['pf-outro', 'Outro documento', '', 'pf', '#334155', '#64748b', 'arquivo'],
+  ['pass-br', 'Passaporte Brasileiro', 'Brasil', 'pass', '#0a2552', '#1c4fa0', 'globo', 'br'],
+  ['pass-pt', 'Passaporte Português', 'Portugal', 'pass', '#5a1020', '#a01d33', 'globo', 'pt'],
+  ['pass-it', 'Passaporte Italiano', 'Itália', 'pass', '#4a0e24', '#8d1a3c', 'globo', 'it'],
+  ['pass-ie', 'Passaporte Irlandês', 'Irlanda', 'pass', '#4c1414', '#93261f', 'globo', 'ie'],
+  ['pass-outro', 'Passaporte de outro país', '', 'pass', '#1f2937', '#4b5563', 'globo'],
+  ['cnpj', 'Cartão CNPJ', 'CNPJ', 'pj', '#312e81', '#6366f1', 'predio'],
+  ['ie', 'Inscrição Estadual', 'IE', 'pj', '#5b21b6', '#8b5cf6', 'banco'],
+  ['ccmei', 'Certificado MEI', 'CCMEI', 'pj', '#9a3412', '#f97316', 'loja'],
+  ['cnd', 'Certidão Negativa de Débitos', 'CND', 'pj', '#065f46', '#10b981', 'docok'],
+  ['cndt', 'Certidão Negativa Trabalhista', 'CNDT', 'pj', '#134e4a', '#14b8a6', 'balanca'],
+  ['pj-outro', 'Outro documento da empresa', '', 'pj', '#334155', '#64748b', 'arquivo'],
+];
+const BANDEIRAS = {
+  br: '<rect width="30" height="20" fill="#009b3a"/><path d="M15 2.8 27.2 10 15 17.2 2.8 10z" fill="#fedf00"/><circle cx="15" cy="10" r="4.3" fill="#002776"/>',
+  pt: '<rect width="12" height="20" fill="#046a38"/><rect x="12" width="18" height="20" fill="#da291c"/><circle cx="12" cy="10" r="3.6" fill="#ffe900"/>',
+  it: '<rect width="10" height="20" fill="#009246"/><rect x="10" width="10" height="20" fill="#fff"/><rect x="20" width="10" height="20" fill="#ce2b37"/>',
+  ie: '<rect width="10" height="20" fill="#169b62"/><rect x="10" width="10" height="20" fill="#fff"/><rect x="20" width="10" height="20" fill="#ff883e"/>',
+};
+const bandeira = (cc) => (Object.hasOwn(BANDEIRAS, cc || '') ? `<svg class="doc-flag" viewBox="0 0 30 20" aria-hidden="true">${BANDEIRAS[cc]}</svg>` : '');
+const SUG_GRUPOS = ['Documentos pessoais', 'Documentos da empresa', 'Documentos jurídicos'];
+
 export function createNotas(ctx) {
   const {
     S, db, files, PARTE, U, esc, icon, openModal, closeModal, toast, persist, render, ask, modalHead, modalFoot, norm,
@@ -46,7 +82,12 @@ export function createNotas(ctx) {
   // Grupos marcados no modo "Selecionar" (as anotações marcadas ficam em S.notaSel).
   const gSel = () => (S.grupoSel ||= new Set());
   const notas = () => Object.values(S.journal || {});
-  const temAlgo = (e) => !!((e.titulo || '').trim() || (e.texto || '').trim() || e.anexos?.length);
+  // Documento: anotação com o campo "doc" (um dos tipos da lista DOCS), mais número e validade.
+  const docDe = (e) => (e && typeof e.doc === 'string' && DOCS.find((d) => d[0] === e.doc)) || null;
+  const numDe = (e) => (typeof e.num === 'string' ? e.num : '').slice(0, 40);
+  const dataReal = (v) => typeof v === 'string' && DATA_OK.test(v) && !Number.isNaN(Date.parse(`${v}T00:00:00`));
+  const valDe = (e) => (dataReal(e.validade) ? e.validade : '');
+  const temAlgo = (e) => !!((e.titulo || '').trim() || (e.texto || '').trim() || e.anexos?.length || docDe(e));
   // A data vem do banco: confere o formato antes de usar (uma data torta derrubaria a tela).
   const dataDe = (e) => (DATA_OK.test(e.data || '') ? e.data : DATA_OK.test(e.id || '') ? e.id : U.todayStr());
   const ordena = (lista) => lista.sort((a, b) => dataDe(b).localeCompare(dataDe(a)) || (b.atualizadoEm || 0) - (a.atualizadoEm || 0));
@@ -74,6 +115,8 @@ export function createNotas(ctx) {
   function tituloDe(e) {
     const t = (e.titulo || '').trim();
     if (t) return t;
+    const d = docDe(e);
+    if (d) return d[1];
     const l = (e.texto || '').trim().split('\n')[0].trim();
     if (l) return l.length > 70 ? `${l.slice(0, 68).trimEnd()}…` : l;
     return anexosDe(e)[0]?.nome || 'Sem título';
@@ -155,7 +198,11 @@ export function createNotas(ctx) {
       r.titulo = txt(r.titulo);
       r.texto = txt(r.texto);
     }
-    for (const g of gs) g.nome = txt(g.nome);
+    for (const g of gs) {
+      g.nome = txt(g.nome);
+      g.cor = CORES_GRUPO.includes(g.cor) ? g.cor : null;
+      g.img = imgOk(g.img);
+    }
     S.journal = Object.fromEntries(rows.map((r) => [r.id, r]));
     S.grupos = gs;
   };
@@ -232,6 +279,7 @@ export function createNotas(ctx) {
     const tudo = {
       data: dataDe(e), titulo: e.titulo || '', texto: e.texto || '', grupoId: grupoIdDe(e), anexos: anexosDe(e),
       criadoEm: e.criadoEm || e.atualizadoEm, atualizadoEm: e.atualizadoEm,
+      ...(docDe(e) ? { doc: e.doc, num: numDe(e), validade: valDe(e) } : {}),
     };
     const data = e.nova ? tudo : { ...Object.fromEntries(campos.map((k) => [k, tudo[k]])), atualizadoEm: e.atualizadoEm };
     delete e.nova;
@@ -242,7 +290,7 @@ export function createNotas(ctx) {
     gravar(id, ['data', 'titulo', 'texto']);
     setStatus('[data-journal-status]', 'Salvo ✓');
     const lado = $('#journal-list');
-    if (lado) lado.innerHTML = listaHTML(ordena(notas().filter((e) => temAlgo(e) && bate(e, filtro()))), { grupo: true });
+    if (lado) lado.innerHTML = listaHTML(ordena(notas().filter((e) => temAlgo(e) && !docDe(e) && bate(e, filtro()))), { grupo: true });
   }
 
   function mover(ids, gid) {
@@ -291,6 +339,7 @@ export function createNotas(ctx) {
     const el = $('#anexos');
     const e = S.journal?.[notaId];
     if (el && e && S.notaId === notaId) el.innerHTML = anexosHTML(e);
+    if (e && S.notaId === notaId) pintaFrente(e);
   }
 
   async function enviar(notaId, file, avisos) {
@@ -450,7 +499,7 @@ export function createNotas(ctx) {
   const filtro = () => norm(S.journalBusca || '');
   // A busca olha o título, o texto, o nome dos arquivos e o nome do grupo.
   const bate = (e, q) =>
-    !q || norm([e.titulo, e.texto, grupoDe(e.grupoId)?.nome, ...anexosDe(e).map((a) => a.nome)].filter(Boolean).join('\n')).includes(q);
+    !q || norm([e.titulo, e.texto, grupoDe(e.grupoId)?.nome, ...(docDe(e) ? [docDe(e)[1], docDe(e)[2], numDe(e)] : []), ...anexosDe(e).map((a) => a.nome)].filter(Boolean).join('\n')).includes(q);
 
   const dataTxt = (ms) => {
     const d = new Date(Number(ms));
@@ -465,6 +514,9 @@ export function createNotas(ctx) {
     for (const ch of String(nome || '')) h = (h * 31 + ch.codePointAt(0)) >>> 0;
     return CORES_GRUPO[h % CORES_GRUPO.length];
   };
+  // A cor escolhida pelo usuário vale mais que a que sai do nome.
+  const NOMES_COR = ['Violeta', 'Azul', 'Turquesa', 'Verde', 'Amarelo', 'Laranja', 'Vermelho', 'Rosa', 'Anil', 'Ciano'];
+  const corDoGrupo = (g) => (CORES_GRUPO.includes(g?.cor) ? g.cor : corGrupo(g?.nome));
 
   function itemHTML(e, { grupo = false } = {}) {
     const q = (S.journalBusca || '').trim().toLowerCase();
@@ -499,12 +551,64 @@ export function createNotas(ctx) {
   }
   const listaHTML = (lista, opt) => lista.map((e) => itemHTML(e, opt)).join('');
 
+  // ---- Documentos: aparecem como carteirinha, não como post-it ----
+  const qtd = (lista) => {
+    const d = lista.filter(docDe).length;
+    const n = lista.length - d;
+    return [n ? plural(n, 'anotação', 'anotações') : '', d ? plural(d, 'documento', 'documentos') : ''].filter(Boolean).join(' · ');
+  };
+  // Validade: vencido, perto de vencer (60 dias) ou em dia. Devolve [classe, texto inteiro, texto curto do cartão pequeno].
+  function validadeDe(e) {
+    const v = valDe(e);
+    if (!v) return null;
+    const dias = Math.round((U.parseYmd(v).getTime() - U.parseYmd(U.todayStr()).getTime()) / 864e5);
+    const [a, m, d] = v.split('-');
+    if (dias < 0) return ['vencido', `Venceu em ${d}/${m}/${a}`, 'Vencido'];
+    if (dias <= 60) return dias === 0 ? ['perto', 'Vence hoje', 'Vence hoje'] : ['perto', `Vence em ${plural(dias, 'dia', 'dias')}`, plural(dias, 'dia', 'dias')];
+    return ['ok', `Válido até ${d}/${m}/${a}`, `Até ${m}/${a}`];
+  }
+  // Com documento no meio, o texto fala em "itens" em vez de "anotações".
+  const comDocs = (ids) => [...ids].some((id) => docDe(S.journal?.[id]));
+  const temaDoc = (d) => `--d1:${d[4]};--d2:${d[5]}`;
+  // Miolo do cartão: símbolo grande ao fundo, símbolo e bandeira no alto, nome, número e validade.
+  function docMiolo(e, marca = '', grande = false) {
+    const d = docDe(e);
+    const n = anexosDe(e).length;
+    const v = validadeDe(e);
+    const proprio = (e.titulo || '').trim();
+    const sobre = proprio && proprio !== d[1] && d[2] ? (d[3] === 'pass' ? d[1] : d[2]) : DOC_ROT[d[3]];
+    return `${icon(d[6], 'doc-marca')}${marca}
+      <span class="doc-topo"><span class="doc-ic">${icon(d[6])}</span>${bandeira(d[7])}</span>
+      <span class="doc-tipo">${esc(sobre)}</span>
+      <span class="doc-nome">${esc(proprio || d[1])}</span>
+      ${numDe(e) ? `<span class="doc-num${numDe(e).length > 11 ? ' longo' : ''}">${esc(numDe(e))}</span>` : ''}
+      <span class="doc-pe">${v ? `<span class="doc-val ${v[0]}" title="${esc(v[1])}">${esc(v[grande ? 1 : 2])}</span>` : '<span></span>'}${n ? `<span class="doc-anx">${icon('clipe')}${n}</span>` : ''}</span>`;
+  }
+  function docHTML(e) {
+    const sel = S.notaSel;
+    const marcada = !!sel?.has(e.id);
+    return `<li><button type="button" class="doc-card${marcada ? ' sel' : ''}" style="${temaDoc(docDe(e))}" data-id="${esc(e.id)}"
+      ${sel ? `data-action="nota-marca" aria-pressed="${marcada}"` : 'data-action="nota-open" draggable="true"'}>
+      ${docMiolo(e, sel ? `<span class="journal-check" aria-hidden="true">${marcada ? icon('check') : ''}</span>` : '')}</button></li>`;
+  }
+  const pintaFrente = (e) => {
+    const el = $('#doc-frente');
+    if (el && docDe(e)) el.innerHTML = docMiolo(e, '', true);
+  };
+  // Numa lista, os documentos vêm antes das anotações, cada um na sua grade.
+  function blocosHTML(lista, opt) {
+    const docs = lista.filter(docDe);
+    const nts = lista.filter((e) => !docDe(e));
+    return `${docs.length ? `${nts.length ? `<h2 class="journal-sec">${icon('identidade')}Documentos</h2>` : ''}<ul class="doc-list">${docs.map(docHTML).join('')}</ul>` : ''}
+      ${nts.length ? `${docs.length ? `<h2 class="journal-sec">${icon('diario')}Anotações</h2>` : ''}<ul class="journal-list" id="journal-list">${listaHTML(nts, opt)}</ul>` : ''}`;
+  }
+
   // Barra de cima da lista: "Selecionar" fica sempre ali. No modo de seleção ela vira Mover (só anotações), Excluir e Cancelar.
   function barraHTML(rotulo, tem) {
     if (S.notaSel) {
       const n = S.notaSel.size;
       const g = gSel().size;
-      const txt = g && n ? plural(n + g, 'selecionado', 'selecionados') : g ? plural(g, 'grupo', 'grupos') : plural(n, 'selecionada', 'selecionadas');
+      const txt = g && n ? plural(n + g, 'selecionado', 'selecionados') : g ? plural(g, 'grupo', 'grupos') : comDocs(S.notaSel) ? plural(n, 'selecionado', 'selecionados') : plural(n, 'selecionada', 'selecionadas');
       return `<div class="journal-barra sel"><strong>${txt}</strong><span class="grow"></span>
         ${n && !g ? `<button type="button" class="btn primary sm" data-action="nota-mover">${icon('pasta')}Mover<span class="so-largo"> para grupo</span></button>` : ''}
         <button type="button" class="btn danger sm" data-action="nota-sel-del" ${n || g ? '' : 'disabled'}>${icon('trash')}Excluir</button>
@@ -527,40 +631,45 @@ export function createNotas(ctx) {
           <span class="grupo-alvo" data-drop-grupo="">Solte aqui para tirar do grupo</span>
           ${outros.map((x) => `<span class="grupo-alvo" data-drop-grupo="${esc(x.id)}">${icon('pasta')}${esc(x.nome)}</span>`).join('')}
         </div>
-        ${barraHTML(q ? plural(lista.length, 'encontrada', 'encontradas') : plural(lista.length, 'anotação neste grupo', 'anotações neste grupo'), lista.length > 0)}
+        ${barraHTML(q ? plural(lista.length, 'encontrada', 'encontradas') : qtd(lista), lista.length > 0)}
         ${lista.length
-          ? `<ul class="journal-list" id="journal-list">${listaHTML(lista)}</ul>`
-          : `<p class="muted sm journal-vazio">${q ? 'Nada encontrado neste grupo.' : 'Este grupo está vazio. Toque em “Nova” para criar uma anotação aqui, ou mova para cá as que já existem.'}</p>`}`;
+          ? blocosHTML(lista)
+          : `<p class="muted sm journal-vazio">${q ? 'Nada encontrado neste grupo.' : 'Este grupo está vazio. Crie aqui uma anotação ou um documento, ou mova para cá o que já existe.'}</p>`}`;
     }
     if (q) {
       const lista = ordena(todas.filter((e) => bate(e, q)));
       return `${barraHTML(plural(lista.length, 'encontrada', 'encontradas'), lista.length > 0)}
-        ${lista.length ? `<ul class="journal-list" id="journal-list">${listaHTML(lista, { grupo: true })}</ul>` : '<p class="muted sm journal-vazio">Nada encontrado.</p>'}`;
+        ${lista.length ? blocosHTML(lista, { grupo: true }) : '<p class="muted sm journal-vazio">Nada encontrado.</p>'}`;
     }
     const gs = gruposOrdenados();
     const soltas = ordena(todas.filter((e) => !grupoIdDe(e)));
+    const docsS = soltas.filter(docDe);
+    const notasS = soltas.filter((e) => !docDe(e));
     const emUso = usado();
     return `
-      ${barraHTML(`${plural(todas.length, 'anotação', 'anotações')}${gs.length ? ` · ${plural(gs.length, 'grupo', 'grupos')}` : ''}`, todas.length > 0 || gs.length > 0)}
+      ${barraHTML([qtd(todas) || '0 anotações', gs.length && !todas.some(docDe) ? plural(gs.length, 'grupo', 'grupos') : ''].filter(Boolean).join(' · '), todas.length > 0 || gs.length > 0)}
       ${gs.length ? `<h2 class="journal-sec">${icon('pasta')}Grupos</h2>` : ''}
       <ul class="grupos" aria-label="Grupos">
         ${gs
           .map((x) => {
             const n = todas.filter((e) => grupoIdDe(e) === x.id).length;
+            const nd = todas.filter((e) => grupoIdDe(e) === x.id && docDe(e)).length;
+            const foto = imgOk(x.img);
             const criado = Number(x.criadoEm) > 0 ? dataTxt(x.criadoEm) : '';
             const marc = !!S.notaSel && gSel().has(x.id);
-            return `<li><button type="button" class="grupo${marc ? ' sel' : ''}" style="--c:${corGrupo(x.nome)}" data-id="${esc(x.id)}" ${S.notaSel ? `data-action="grupo-marca" aria-pressed="${marc}"` : `data-action="grupo-open" data-drop-grupo="${esc(x.id)}"`}${criado ? ` title="Criado em ${esc(criado)}"` : ''}>
+            return `<li><button type="button" class="grupo${marc ? ' sel' : ''}" style="--c:${corDoGrupo(x)}" data-id="${esc(x.id)}" ${S.notaSel ? `data-action="grupo-marca" aria-pressed="${marc}"` : `data-action="grupo-open" data-drop-grupo="${esc(x.id)}"`}${criado ? ` title="Criado em ${esc(criado)}"` : ''}>
               ${S.notaSel ? `<span class="journal-check" aria-hidden="true">${marc ? icon('check') : ''}</span>` : ''}
-              <span class="grupo-ic">${icon('pasta')}</span>
+              <span class="grupo-ic${foto ? ' foto' : ''}">${foto ? `<img src="${foto}" alt="">` : icon('pasta')}</span>
               <span class="grupo-nome">${esc(x.nome)}</span>
-              <span class="grupo-info">${n ? plural(n, 'anotação', 'anotações') : 'Vazio'}</span></button></li>`;
+              <span class="grupo-info">${n ? (nd ? plural(n, 'item', 'itens') : plural(n, 'anotação', 'anotações')) : 'Vazio'}</span></button></li>`;
           })
           .join('')}
       </ul>
-      ${gs.length && soltas.length ? `<h2 class="journal-sec">${icon('diario')}Fora de grupos</h2>` : ''}
-      ${soltas.length
-        ? `<ul class="journal-list" id="journal-list">${listaHTML(soltas)}</ul>`
-        : `<p class="muted sm journal-vazio">${todas.length ? 'Todas as anotações estão em grupos.' : 'Suas anotações aparecem aqui. Toque em “Nova” para criar a primeira. Dá para anexar documentos e fotos em cada uma.'}</p>`}
+      ${docsS.length ? `<h2 class="journal-sec">${icon('identidade')}Documentos</h2><ul class="doc-list">${docsS.map(docHTML).join('')}</ul>` : ''}
+      ${notasS.length && (gs.length || docsS.length) ? `<h2 class="journal-sec">${icon('diario')}${gs.length ? 'Fora de grupos' : 'Anotações'}</h2>` : ''}
+      ${notasS.length
+        ? `<ul class="journal-list" id="journal-list">${listaHTML(notasS)}</ul>`
+        : soltas.length ? '' : `<p class="muted sm journal-vazio">${todas.length ? 'Todas as anotações estão em grupos.' : 'Suas anotações aparecem aqui. Toque em “Nova” para criar a primeira. Dá para anexar documentos e fotos em cada uma.'}</p>`}
       ${emUso ? `<p class="muted sm journal-uso">${icon('clipe')}Arquivos guardados: ${tam(emUso)} de ${tam(MAX_TOTAL)}</p>` : ''}`;
   }
 
@@ -568,6 +677,7 @@ export function createNotas(ctx) {
     `<label class="journal-search">${icon('busca')}<input type="search" data-journal-search placeholder="Buscar ${onde}" value="${esc(S.journalBusca || '')}" aria-label="Buscar ${onde}"></label>`;
   const novaBtn = `<button type="button" class="btn primary" data-action="nota-nova">${icon('plus')}<span>Nova<span class="so-largo"> anotação</span></span></button>`;
   const grupoBtn = `<button type="button" class="btn soft" data-action="grupo-novo">${icon('pasta')}<span><span class="so-largo">Novo grupo</span><span class="so-curto">Grupo</span></span></button>`;
+  const docBtn = `<button type="button" class="btn soft doc-btn" data-action="doc-novo">${icon('identidade')}<span>Documento</span></button>`;
 
   function viewLista() {
     const g = grupoDe(S.notaGrupo);
@@ -575,12 +685,12 @@ export function createNotas(ctx) {
       ? `<header class="page-head"><div class="daynav">
           <button type="button" class="icon-btn" data-action="grupo-sair" aria-label="Voltar para as anotações" title="Todas as anotações">${icon('left')}</button>
           <div class="daynav-title"><span class="eyebrow">Anotações · Grupo</span><h1>${esc(g.nome)}</h1></div>
-          <button type="button" class="icon-btn" data-action="grupo-edit" data-id="${esc(g.id)}" aria-label="Renomear o grupo" title="Renomear o grupo">${icon('edit')}</button>
+          <button type="button" class="icon-btn" data-action="grupo-edit" data-id="${esc(g.id)}" aria-label="Editar o grupo" title="Nome, cor e imagem">${icon('edit')}</button>
           <button type="button" class="icon-btn" data-action="grupo-del" data-id="${esc(g.id)}" aria-label="Excluir o grupo" title="Excluir o grupo">${icon('trash')}</button>
-        </div><div class="head-btns">${novaBtn}</div></header>`
+        </div><div class="head-btns">${docBtn}${novaBtn}</div></header>`
       : `<header class="page-head journal-head">
           <div><p class="eyebrow">Notas e documentos · ${agora()}</p><h1>Anotações</h1></div>
-          <div class="head-btns">${grupoBtn}${novaBtn}</div></header>`;
+          <div class="head-btns">${grupoBtn}${docBtn}${novaBtn}</div></header>`;
     return `${head}
       <section class="card journal-index">
         ${buscaHTML(g ? 'neste grupo' : 'nas anotações')}
@@ -625,7 +735,44 @@ export function createNotas(ctx) {
         : '<p class="muted sm anexos-vazio">Documentos, fotos e PDFs, até 50 MB cada. Só a sua conta abre.</p>'}`;
   }
 
+  // Documento aberto: o cartão de um lado e os campos do outro (nome, número, validade, observações e arquivos).
+  function viewDoc(e) {
+    const d = docDe(e);
+    const gid = grupoIdDe(e);
+    return `
+    <header class="page-head">
+      <div class="daynav">
+        <button type="button" class="icon-btn" data-action="nota-fechar" aria-label="Voltar para as anotações" title="Voltar">${icon('left')}</button>
+        <div class="daynav-title"><span class="eyebrow">Documento · ${esc(DOC_ROT[d[3]])}</span><h1>${esc(d[1])}</h1></div>
+        <button type="button" class="icon-btn" data-action="nota-del" aria-label="Excluir este documento" title="Excluir este documento">${icon('trash')}</button>
+      </div>
+    </header>
+    <div class="doc-layout">
+      <div class="doc-card grande" id="doc-frente" style="${temaDoc(d)}">${docMiolo(e, '', true)}</div>
+      <section class="card doc-page" data-nota="${esc(e.id)}">
+        <label class="field"><span>Nome no cartão</span>
+          <input data-nota-titulo maxlength="120" placeholder="${esc(d[1])}" autocomplete="off" value="${esc(e.titulo || '')}"></label>
+        <div class="doc-campos">
+          <label class="field"><span>Número <em>opcional</em></span>
+            <input data-doc-num maxlength="40" autocomplete="off" value="${esc(numDe(e))}"></label>
+          <label class="field"><span>Validade <em>opcional</em></span>
+            <input type="date" data-doc-val value="${esc(valDe(e))}"></label>
+        </div>
+        <label class="field"><span>Grupo</span><select data-nota-grupo>
+          <option value="">Sem grupo</option>
+          ${gruposOrdenados().map((g) => `<option value="${esc(g.id)}"${g.id === gid ? ' selected' : ''}>${esc(g.nome)}</option>`).join('')}
+          <option value="__novo">Novo grupo…</option>
+        </select></label>
+        <label class="field"><span>Observações <em>opcional</em></span>
+          <textarea data-journal rows="3" placeholder="Órgão emissor, data de emissão, lembretes…">${esc(e.texto || '')}</textarea></label>
+        <section class="anexos" id="anexos">${anexosHTML(e)}</section>
+        <footer class="journal-foot"><span></span><span data-journal-status></span></footer>
+      </section>
+    </div>`;
+  }
+
   function viewNota(e) {
+    if (docDe(e)) return viewDoc(e);
     const d = dataDe(e);
     const hoje = d === U.todayStr();
     const texto = e.texto || '';
@@ -657,7 +804,7 @@ export function createNotas(ctx) {
       </section>
       <aside class="card journal-side">
         ${buscaHTML('nas anotações')}
-        <ul class="journal-list" id="journal-list">${listaHTML(ordena(notas().filter((x) => temAlgo(x) && bate(x, filtro()))), { grupo: true })}</ul>
+        <ul class="journal-list" id="journal-list">${listaHTML(ordena(notas().filter((x) => temAlgo(x) && !docDe(x) && bate(x, filtro()))), { grupo: true })}</ul>
       </aside>
     </div>`;
   }
@@ -678,14 +825,54 @@ export function createNotas(ctx) {
   // Janelas
   // -------------------------------------------------------------------------
 
+  const grupoImgHTML = (img) => `<label class="grupo-foto" title="Escolher imagem">
+      <input type="file" accept="image/png,image/jpeg,image/webp" data-grupo-img aria-label="Escolher a imagem da pasta" hidden>${img ? `<img src="${img}" alt="">` : icon('imagem')}</label>
+    <span class="muted sm grow">${img ? 'Toque na imagem para trocar' : 'Toque para pôr uma imagem na pasta'}</span>
+    ${img ? '<button type="button" class="btn ghost sm" data-action="grupo-img-tirar">Tirar</button>' : ''}`;
+
+  // Foto da pasta: reduz para 160 px antes de guardar.
+  async function fotoPasta(file) {
+    if (!file) return null;
+    if (!/^image\/(png|jpeg|webp)$/.test(file.type) || file.size > 15e6) return toast('Escolha uma imagem PNG, JPG ou WebP.'), null;
+    try {
+      const bmp = await createImageBitmap(file);
+      const L = 160;
+      const cv = document.createElement('canvas');
+      cv.width = cv.height = L;
+      const c = cv.getContext('2d');
+      c.fillStyle = '#ffffff';
+      c.fillRect(0, 0, L, L);
+      const k = Math.max(L / bmp.width, L / bmp.height);
+      c.imageSmoothingQuality = 'high';
+      c.drawImage(bmp, (L - bmp.width * k) / 2, (L - bmp.height * k) / 2, bmp.width * k, bmp.height * k);
+      bmp.close?.();
+      for (const q of [0.86, 0.7, 0.5]) {
+        let url = cv.toDataURL('image/webp', q);
+        if (!url.startsWith('data:image/webp')) url = cv.toDataURL('image/jpeg', q);
+        if (imgOk(url)) return url;
+      }
+    } catch {}
+    toast('Não deu para usar essa imagem.');
+    return null;
+  }
+
   function openGrupo(g, ids = []) {
+    const cor = g ? corDoGrupo(g) : '';
+    const img = imgOk(g?.img) || '';
+    const sug = g ? [] : SUG_GRUPOS.filter((n) => !(S.grupos || []).some((x) => norm(x.nome || '') === norm(n)));
     openModal(`<form class="modal-body" data-form="grupo" autocomplete="off">
       ${modalHead(g ? 'Grupo' : 'Novo grupo')}
       <input type="hidden" name="id" value="${esc(g?.id || '')}">
       <input type="hidden" name="notas" value="${esc(ids.join(','))}">
+      <input type="hidden" name="img" value="${esc(img)}">
       <label class="field"><span>Nome do grupo</span>
         <input name="nome" required maxlength="60" placeholder="Ex.: Documentos João" value="${esc(g?.nome || '')}" autofocus></label>
-      ${!g && ids.length ? `<p class="muted sm">${ids.length === 1 ? 'A anotação entra' : `As ${ids.length} anotações entram`} neste grupo.</p>` : ''}
+      ${sug.length ? `<div class="sug-chips" role="group" aria-label="Nomes prontos">${sug.map((n) => `<button type="button" class="sug-chip" data-action="grupo-sug" data-nome="${esc(n)}">${esc(n)}</button>`).join('')}</div>` : ''}
+      <fieldset class="field"><legend>Cor da pasta</legend><div class="swatches">${CORES_GRUPO.map(
+        (p, i) => `<label class="sw" style="--c:${p}" title="${NOMES_COR[i]}"><input type="radio" name="cor" value="${p}" ${p === cor ? 'checked' : ''} aria-label="${NOMES_COR[i]}"><span></span></label>`,
+      ).join('')}</div></fieldset>
+      <div class="field"><span>Imagem da pasta <em>opcional</em></span><div class="grupo-img" id="grupo-img">${grupoImgHTML(img)}</div></div>
+      ${!g && ids.length ? `<p class="muted sm">${comDocs(ids) ? (ids.length === 1 ? 'O documento entra' : `Os ${ids.length} itens entram`) : ids.length === 1 ? 'A anotação entra' : `As ${ids.length} anotações entram`} neste grupo.</p>` : ''}
       ${modalFoot(g ? 'grupo-del' : null, g?.id || '')}
     </form>`);
   }
@@ -695,25 +882,38 @@ export function createNotas(ctx) {
     if (!nome) return;
     const id = form.elements.id.value;
     if ((S.grupos || []).some((g) => g.id !== id && norm(g.nome || '') === norm(nome))) return toast('Já existe um grupo com esse nome.');
+    const cor = CORES_GRUPO.includes(form.elements.cor?.value) ? form.elements.cor.value : null;
+    const img = imgOk(form.elements.img?.value);
     if (id) {
       const g = grupoDe(id);
       if (g) {
-        g.nome = nome;
-        persist(db.batch([{ type: 'merge', col: 'journalGroups', id, data: { nome } }]));
+        Object.assign(g, { nome, cor, img });
+        persist(db.batch([{ type: 'merge', col: 'journalGroups', id, data: { nome, cor, img } }]));
       }
     } else {
-      const g = { id: U.newId(), nome, criadoEm: Date.now() };
+      const g = { id: U.newId(), nome, cor, img, criadoEm: Date.now() };
       S.grupos.push(g);
-      persist(db.set('journalGroups', g.id, { nome, criadoEm: g.criadoEm }));
+      persist(db.set('journalGroups', g.id, { nome, cor, img, criadoEm: g.criadoEm }));
       const ids = form.elements.notas.value.split(',').filter(Boolean);
       if (ids.length) {
+        const cd = comDocs(ids);
         mover(ids, g.id);
         S.notaSel = null;
-        toast(ids.length === 1 ? `Anotação movida para “${nome}”.` : `${ids.length} anotações movidas para “${nome}”.`);
+        toast(cd ? (ids.length === 1 ? `Documento movido para “${nome}”.` : `${ids.length} itens movidos para “${nome}”.`) : ids.length === 1 ? `Anotação movida para “${nome}”.` : `${ids.length} anotações movidas para “${nome}”.`);
       }
     }
     closeModal();
     render();
+  }
+
+  // Escolha do tipo de documento (botão "Documento").
+  function openDocs() {
+    const op = (d) => `<button type="button" class="doc-op" style="${temaDoc(d)}" data-action="doc-criar" data-id="${d[0]}">
+      <span class="doc-op-ic">${icon(d[6])}${bandeira(d[7])}</span><span>${esc(d[1])}</span></button>`;
+    openModal(`<div class="modal-body">
+      ${modalHead('Novo documento')}
+      ${DOC_GRUPOS.map(([g, nome]) => `<h3 class="doc-sec">${esc(nome)}</h3><div class="doc-grid">${DOCS.filter((d) => d[3] === g).map(op).join('')}</div>`).join('')}
+    </div>`);
   }
 
   // Excluir o que está marcado: as anotações (com os arquivos delas) e os grupos (as anotações de dentro voltam a ficar soltas).
@@ -725,8 +925,10 @@ export function createNotas(ctx) {
     const idsN = new Set(ns.map((e) => e.id));
     const idsG = new Set(gs.map((g) => g.id));
     const arqs = ns.reduce((t, e) => t + anexosDe(e).length, 0);
+    const comDoc = ns.some(docDe);
+    const nomeQ = (n) => (comDoc ? plural(n, 'item', 'itens') : plural(n, 'anotação', 'anotações'));
     const ficam = notas().filter((e) => idsG.has(e.grupoId) && !idsN.has(e.id)).length;
-    const oque = [ns.length ? `${plural(ns.length, 'anotação', 'anotações')}${arqs ? ` (com ${plural(arqs, 'arquivo', 'arquivos')})` : ''}` : '', gs.length ? plural(gs.length, 'grupo', 'grupos') : '']
+    const oque = [ns.length ? `${nomeQ(ns.length)}${arqs ? ` (com ${plural(arqs, 'arquivo', 'arquivos')})` : ''}` : '', gs.length ? plural(gs.length, 'grupo', 'grupos') : '']
       .filter(Boolean)
       .join(' e ');
     const aviso = ficam ? ` ${ficam === 1 ? 'A anotação de dentro não é apagada: volta a ficar solta.' : `As ${ficam} anotações de dentro não são apagadas: voltam a ficar soltas.`}` : '';
@@ -766,7 +968,7 @@ export function createNotas(ctx) {
     S.grupoSel = new Set();
     render();
     if (erro) return toast(`Não deu para excluir tudo. ${erroArq(erro)}`, 6000);
-    toast(`Excluído: ${[feitas ? plural(feitas, 'anotação', 'anotações') : '', gs.length ? plural(gs.length, 'grupo', 'grupos') : ''].filter(Boolean).join(' e ')}.`);
+    toast(`Excluído: ${[feitas ? nomeQ(feitas) : '', gs.length ? plural(gs.length, 'grupo', 'grupos') : ''].filter(Boolean).join(' e ')}.`);
   }
 
   function openMover() {
@@ -774,7 +976,7 @@ export function createNotas(ctx) {
     if (!ids.length) return;
     const algumaEmGrupo = ids.some((id) => S.journal[id] && grupoIdDe(S.journal[id]));
     openModal(`<div class="modal-body">
-      ${modalHead(`Mover ${plural(ids.length, 'anotação', 'anotações')}`)}
+      ${modalHead(`Mover ${comDocs(ids) ? plural(ids.length, 'item', 'itens') : plural(ids.length, 'anotação', 'anotações')}`)}
       <div class="mover-lista">
         ${gruposOrdenados().map((g) => `<button type="button" class="mover-op" data-action="nota-mover-para" data-id="${esc(g.id)}">${icon('pasta')}<span>${esc(g.nome)}</span></button>`).join('')}
         ${algumaEmGrupo ? `<button type="button" class="mover-op" data-action="nota-mover-para" data-id="">${icon('undo')}<span>Tirar do grupo (deixar solta)</span></button>` : ''}
@@ -823,11 +1025,14 @@ export function createNotas(ctx) {
       if (!e) return;
       flushSaves();
       const n = anexosDe(e).length;
+      const ehDoc = !!docDe(e);
+      const oque = ehDoc ? 'este documento' : 'esta anotação';
+      const dele = ehDoc ? 'dele' : 'dela';
       if (!temAlgo(e) && !subindoEm(e.id).length) {
         fecharNota();
         return render();
       }
-      if (!(await ask(n ? `Excluir esta anotação e ${n === 1 ? 'o arquivo dela' : `os ${n} arquivos dela`}? Não dá para desfazer.` : 'Excluir esta anotação? Não dá para desfazer.'))) return;
+      if (!(await ask(n ? `Excluir ${oque} e ${n === 1 ? `o arquivo ${dele}` : `os ${n} arquivos ${dele}`}? Não dá para desfazer.` : `Excluir ${oque}? Não dá para desfazer.`))) return;
       subindoEm(e.id).forEach((u) => u.ctrl.abort());
       try {
         for (const a of anexosDe(e)) await files.remove(a.id, a.partes); // primeiro os arquivos: se falhar, a anotação continua inteira
@@ -839,7 +1044,7 @@ export function createNotas(ctx) {
       S.notaId = null;
       soltaAberto();
       render();
-      toast('Anotação excluída.');
+      toast(ehDoc ? 'Documento excluído.' : 'Anotação excluída.');
     },
     'nota-sel': () => {
       S.notaSel = S.notaSel ? null : new Set();
@@ -864,13 +1069,43 @@ export function createNotas(ctx) {
       window.scrollTo(0, y);
     },
     'nota-mover': () => openMover(),
+    'doc-novo': () => S.journal && openDocs(),
+    // O documento já nasce guardado (o nome do tipo vale como título até o usuário escrever outro).
+    'doc-criar': ({ id: tipo }) => {
+      const d = DOCS.find((x) => x[0] === tipo);
+      if (!d || !S.journal) return;
+      flushSaves();
+      fecharNota();
+      closeModal();
+      const id = U.newId();
+      S.journal[id] = { id, data: U.todayStr(), titulo: '', texto: '', grupoId: grupoDe(S.notaGrupo)?.id || null, anexos: [], criadoEm: Date.now(), doc: d[0], num: '', validade: '', nova: true };
+      S.notaId = id;
+      S.notaSel = null;
+      gravar(id, []);
+      render();
+      window.scrollTo(0, 0);
+      if (!d[2]) $('[data-nota-titulo]')?.focus(); // "Outro": começa pelo nome
+    },
+    'grupo-sug': ({ nome }, el) => {
+      const campo = el.closest('form')?.elements.nome;
+      if (!campo) return;
+      campo.value = String(nome || '').slice(0, 60);
+      campo.focus();
+    },
+    'grupo-img-tirar': (_, el) => {
+      const form = el.closest('form');
+      if (!form) return;
+      form.elements.img.value = '';
+      $('#grupo-img', form).innerHTML = grupoImgHTML('');
+    },
     'nota-mover-para': ({ id }) => {
       const g = grupoDe(id);
+      const cd = comDocs(S.notaSel || []);
       const n = mover([...(S.notaSel || [])], g?.id || null);
       S.notaSel = null;
       closeModal();
       render();
-      if (n) toast(g ? `${plural(n, 'anotação movida', 'anotações movidas')} para “${g.nome}”.` : `${plural(n, 'anotação ficou solta', 'anotações ficaram soltas')}.`);
+      if (n) toast(g ? `${cd ? plural(n, 'item movido', 'itens movidos') : plural(n, 'anotação movida', 'anotações movidas')} para “${g.nome}”.` : `${cd ? plural(n, 'item ficou solto', 'itens ficaram soltos') : plural(n, 'anotação ficou solta', 'anotações ficaram soltas')}.`);
     },
     'grupo-novo': ({ sel, nota }) => openGrupo(null, sel ? [...(S.notaSel || [])] : nota ? [nota] : []),
     'grupo-edit': ({ id }) => {
@@ -973,22 +1208,49 @@ export function createNotas(ctx) {
         e.texto = el.value;
         setStatus('[data-journal-count]', plural(palavras(el.value), 'palavra', 'palavras'));
       } else e.titulo = el.value.slice(0, 120);
+      pintaFrente(e);
       setStatus('[data-journal-status]', 'Salvando…');
       const id = e.id;
       debounceSave(`nota:${id}`, () => salvarTexto(id), 900);
+      return true;
+    }
+    if (el.matches('[data-doc-num], [data-doc-val]')) {
+      const e = S.journal?.[S.notaId];
+      if (!e || !docDe(e)) return true;
+      if (el.matches('[data-doc-num]')) e.num = el.value.slice(0, 40);
+      else e.validade = dataReal(el.value) ? el.value : '';
+      pintaFrente(e);
+      setStatus('[data-journal-status]', 'Salvando…');
+      const id = e.id;
+      debounceSave(`doc:${id}`, () => {
+        gravar(id, ['num', 'validade']);
+        setStatus('[data-journal-status]', 'Salvo ✓');
+      }, 900);
       return true;
     }
     if (el.matches('[data-journal-search]')) {
       S.journalBusca = el.value;
       const corpo = $('#notas-corpo');
       if (corpo) corpo.innerHTML = corpoHTML();
-      else $('#journal-list').innerHTML = listaHTML(ordena(notas().filter((e) => temAlgo(e) && bate(e, filtro()))), { grupo: true });
+      else $('#journal-list').innerHTML = listaHTML(ordena(notas().filter((e) => temAlgo(e) && !docDe(e) && bate(e, filtro()))), { grupo: true });
       return true;
     }
     return false;
   }
 
   function onChange(el) {
+    if (el.matches('[data-doc-num], [data-doc-val]')) return onInput(el);
+    if (el.matches('[data-grupo-img]')) {
+      const form = el.closest('form');
+      const file = el.files?.[0];
+      el.value = '';
+      fotoPasta(file).then((url) => {
+        if (!url || !form?.isConnected) return;
+        form.elements.img.value = url;
+        $('#grupo-img', form).innerHTML = grupoImgHTML(url);
+      });
+      return true;
+    }
     if (el.matches('[data-anexo-file]')) {
       const lista = [...(el.files || [])];
       el.value = '';
@@ -1032,7 +1294,7 @@ export function createNotas(ctx) {
   const temArquivos = (ev) => [...(ev.dataTransfer?.types || [])].includes('Files');
   const limpaAlvo = () => document.querySelectorAll('.alvo-on').forEach((x) => x.classList.remove('alvo-on'));
   document.addEventListener('dragstart', (ev) => {
-    const it = ev.target.closest?.('.journal-item[draggable="true"]');
+    const it = ev.target.closest?.('.journal-item[draggable="true"], .doc-card[draggable="true"]');
     const e = it && S.journal?.[it.dataset.id];
     if (!e) return;
     arrastando = [e.id];
@@ -1049,7 +1311,7 @@ export function createNotas(ctx) {
     const alvo = arrastando
       ? ev.target.closest?.('[data-drop-grupo]')
       : S.notaId && temArquivos(ev)
-        ? ev.target.closest?.('.journal-page')
+        ? ev.target.closest?.('.journal-page, .doc-page')
         : null;
     if (!alvo) return limpaAlvo();
     ev.preventDefault();
@@ -1066,12 +1328,13 @@ export function createNotas(ctx) {
       if (!alvo) return;
       ev.preventDefault();
       const g = grupoDe(alvo.dataset.dropGrupo);
+      const cd = comDocs(arrastando || []);
       const n = mover(arrastando, g?.id || null);
       arrastando = null;
       document.body.classList.remove('arrastando-nota');
       render();
-      if (n) toast(g ? `Anotação movida para “${g.nome}”.` : 'Anotação fora de grupos.');
-    } else if (S.notaId && temArquivos(ev) && ev.target.closest?.('.journal-page')) {
+      if (n) toast(g ? `${cd ? 'Documento movido' : 'Anotação movida'} para “${g.nome}”.` : cd ? 'Documento fora de grupos.' : 'Anotação fora de grupos.');
+    } else if (S.notaId && temArquivos(ev) && ev.target.closest?.('.journal-page, .doc-page')) {
       ev.preventDefault();
       enviarVarios(S.notaId, [...ev.dataTransfer.files]);
     }
@@ -1091,11 +1354,29 @@ export function createNotas(ctx) {
         const o = { data: dataDe(j), texto: j.texto || '' };
         if ((j.titulo || '').trim()) o.titulo = j.titulo.trim();
         if (nomeGrupo(j.grupoId)) o.grupo = nomeGrupo(j.grupoId);
+        const cg = gs.find((g) => g.id === j.grupoId)?.cor;
+        if (o.grupo && CORES_GRUPO.includes(cg)) o.grupoCor = cg;
         if (anexosDe(j).length) o.arquivos = anexosDe(j).map((a) => a.nome);
+        const d = docDe(j);
+        if (d) {
+          o.documento = d[0];
+          if (!o.titulo) o.titulo = d[1];
+          if (numDe(j)) o.numero = numDe(j);
+          if (valDe(j)) o.validade = valDe(j);
+        }
         return o;
       });
   }
 
+  // Importação do backup: só aceita tipo de documento conhecido, número curto e data válida.
+  function docDoBackup(it) {
+    const d = DOCS.find((x) => x[0] === it?.documento);
+    if (!d) return {};
+    return { doc: d[0], num: typeof it.numero === 'string' ? it.numero.slice(0, 40) : '', validade: dataReal(it.validade) ? it.validade : '' };
+  }
+
+  const corDoBackup = (it) => (CORES_GRUPO.includes(it?.grupoCor) ? it.grupoCor : null);
+
   reset();
-  return { view, ACTIONS, FORMS: { grupo: saveGrupo }, onInput, onChange, entrar, sair, reset, exportar, temAlgo, dataDe, nova };
+  return { view, ACTIONS, FORMS: { grupo: saveGrupo }, onInput, onChange, entrar, sair, reset, exportar, temAlgo, dataDe, nova, docDoBackup, corDoBackup };
 }

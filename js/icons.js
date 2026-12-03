@@ -1,6 +1,17 @@
 // Ícones SVG em linha (traço 2px, grade 24x24).
 
 const P = {
+  // v53: símbolos dos documentos
+  volante: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.4"/><path d="M3.3 10.8h6.5M14.2 10.8h6.5M12 14.4V21"/>',
+  identidade: '<rect x="2.5" y="5" width="19" height="14" rx="2.5"/><circle cx="8.5" cy="10.8" r="2.1"/><path d="M5.3 15.8c.5-1.5 1.7-2.3 3.2-2.3s2.7.8 3.2 2.3M14.5 10h4M14.5 13.5h4"/>',
+  pessoa: '<circle cx="12" cy="8" r="3.7"/><path d="M4.5 20.5c.9-3.8 3.9-5.8 7.5-5.8s6.6 2 7.5 5.8"/>',
+  urna: '<path d="M3.5 12h17v7.5a1.5 1.5 0 0 1-1.5 1.5H5a1.5 1.5 0 0 1-1.5-1.5z"/><path d="M8 12V3.5h8V12"/><path d="m10.2 7.3 1.5 1.5 2.4-2.7"/>',
+  medalha: '<circle cx="12" cy="9.5" r="6"/><path d="m8.3 14.3-1.3 7 5-2.6 5 2.6-1.3-7"/><path d="m9.4 9.6 1.8 1.8 3.4-3.6"/>',
+  escudo: '<path d="M12 2.8 4.5 5.6v5.9c0 4.6 3 8.3 7.5 9.7 4.5-1.4 7.5-5.1 7.5-9.7V5.6z"/><path d="M12 7.9L12.88 10.19L15.33 10.32L13.43 11.86L14.06 14.23L12 12.9L9.94 14.23L10.57 11.86L8.67 10.32L11.12 10.19z"/>',
+  predio: '<path d="M5 21V4.5A1.5 1.5 0 0 1 6.5 3h8A1.5 1.5 0 0 1 16 4.5V21"/><path d="M16 9h2.5a1.5 1.5 0 0 1 1.5 1.5V21M3 21h18M8.5 7h1M12 7h1M8.5 11h1M12 11h1M8.5 15h1M12 15h1"/>',
+  loja: '<path d="M4 10.5V20a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-9.5"/><path d="M3 9.2 4.8 4h14.4L21 9.2a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0z"/><path d="M9.5 21v-5.5h5V21"/>',
+  docok: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="m9 14.5 2 2 4-4.2"/>',
+  balanca: '<path d="M12 3.5v17M7 20.5h10M5 7h14"/><path d="m5 7-2.7 6.5a2.8 2.8 0 0 0 5.4 0zM19 7l-2.7 6.5a2.8 2.8 0 0 0 5.4 0z"/>',
   painel: '<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>',
   hoje: '<path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/><path d="M13 6h8"/><path d="M13 12h8"/><path d="M13 18h8"/>',
   horarios: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
