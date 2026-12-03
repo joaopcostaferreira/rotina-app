@@ -29,7 +29,13 @@ if (!credencial) {
   process.exit(0);
 }
 
-initializeApp({ credential: cert(JSON.parse(credencial)) });
+try {
+  initializeApp({ credential: cert(JSON.parse(credencial)) });
+} catch {
+  // Sem o texto do erro: ele pode trazer um pedaço da chave, e o log do GitHub é público.
+  console.error('Secret FIREBASE_SERVICE_ACCOUNT inválido.');
+  process.exit(1);
+}
 const db = getFirestore();
 const fcm = getMessaging();
 
@@ -213,8 +219,8 @@ for (const u of usuarios.docs) {
     total += await processarUsuario(u);
   } catch (err) {
     falhas++;
-    console.error(`Erro no usuário ${u.id.slice(0, 4)}…:`, err.message); // o log do GitHub é público: só o começo do id
+    console.error('Erro ao processar uma conta:', typeof err?.code === 'string' || typeof err?.code === 'number' ? err.code : 'erro'); // o log do GitHub é público: só o código, sem id nem texto
   }
 }
-console.log(`${usuarios.size} usuário(s) verificados, ${total} aviso(s) enviados.`);
+console.log('Verificação concluída.'); // sem números: o log do GitHub é público e mostraria quantas contas existem e a hora dos avisos
 if (falhas && falhas === usuarios.size) process.exit(1);

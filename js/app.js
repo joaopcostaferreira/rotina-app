@@ -95,7 +95,7 @@ const NAV = [
   { id: 'rotina', label: 'Rotina' },
   { id: 'clientes', label: 'Clientes' },
   { id: 'relatorios', label: 'Relatórios' },
-  { id: 'aniversarios', label: 'Datas importantes' },
+  { id: 'aniversarios', label: 'Datas importantes', curto: 'Datas' },
   { id: 'categorias', label: 'Categorias' },
   { id: 'ajustes', label: 'Ajustes' },
   { id: 'acessos', label: 'Acessos', admin: true },
@@ -334,7 +334,7 @@ function ensureDay(date) {
   if (S.ensured.has(date)) return Promise.resolve(S.days[date]);
   if (pending.days[date]) return pending.days[date];
   pending.days[date] = (async () => {
-    const existing = await db.where('dailyTasks', 'data', '==', date);
+    const existing = (await db.where('dailyTasks', 'data', '==', date)).map(normTarefa);
     const have = new Set(existing.map((t) => t.recurringTaskId).filter(Boolean));
     const created = S.recurring.filter((r) => recurringApplies(r, date) && !have.has(r.id)).map((r) => instanceFrom(r, date));
     // Grava juntando (merge) e sem "concluido/removido": se outro aparelho já criou e mexeu nessa tarefa
@@ -363,7 +363,7 @@ function ensureRange(from, to) {
       .range('dailyTasks', 'data', from, to)
       .then((rows) => {
         const by = {};
-        rows.forEach((t) => (by[t.data] ||= []).push(t));
+        rows.forEach((t) => (by[t.data] ||= []).push(normTarefa(t)));
         for (let d = from; d <= to; d = U.addDays(d, 1)) if (!S.ensured.has(d)) S.days[d] = by[d] || [];
         S.ranges.add(key);
         render();
@@ -446,6 +446,14 @@ async function checkAccess() {
   }
 }
 
+// Tarefa vinda do banco: título como texto, horário como texto ou nada, sessões como lista (só na memória).
+function normTarefa(t) {
+  if (typeof t.titulo !== 'string') t.titulo = t.titulo == null ? '' : String(t.titulo);
+  if (t.horario != null && typeof t.horario !== 'string') t.horario = null;
+  if (t.sessoes != null && !Array.isArray(t.sessoes)) t.sessoes = [];
+  return t;
+}
+
 async function loadAll() {
   const [profile, cats, clients, recurring] = await Promise.all([
     db.getProfile(),
@@ -461,6 +469,19 @@ async function loadAll() {
   cats.forEach((c) => {
     c.cor = isCor(c.cor) ? c.cor.trim() : '#94a3b8';
     if (Array.isArray(c.itens)) c.itens = c.itens.filter((i) => i && idOk(i.id));
+  });
+  // Texto, horário e listas no formato que o app grava (só na memória): um cadastro estragado não derruba as telas.
+  const txt = (v) => (typeof v === 'string' ? v : v == null ? '' : String(v));
+  cats.forEach((c) => {
+    c.nome = txt(c.nome);
+    if (!(typeof c.arquivadaEm === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(c.arquivadaEm))) c.arquivadaEm = null;
+  });
+  clients.forEach((c) => {
+    c.nome = txt(c.nome);
+  });
+  recurring.forEach((r) => {
+    normTarefa(r);
+    if (r.diasDaSemana != null && !Array.isArray(r.diasDaSemana)) r.diasDaSemana = [];
   });
   S.categories = cats;
   S.clients = clients;
@@ -566,6 +587,7 @@ function render() {
   if (!$('.app', root)) {
     TABS = finOK() ? ['financas', 'painel', 'calendario', 'diario'] : TABS_BASE;
     root.innerHTML = shellHTML();
+    $('.tabbar')?.addEventListener('scroll', tabDots, { passive: true });
   }
 
   // Link antigo da tela Hoje (ou de um aviso): abre a agenda do dia como pop-up por cima.
@@ -580,19 +602,22 @@ function render() {
     if (on) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
   });
-  // Celular: a barra de baixo arrasta; deixa a tela aberta à vista.
+  // Celular: a barra de baixo arrasta de 4 em 4; deixa à vista a página da tela aberta.
   const bar = $('.tabbar');
-  const on = bar?.querySelector('.nav-link.active');
-  if (on && bar.scrollWidth > bar.clientWidth) {
-    const b = bar.getBoundingClientRect();
-    const o = on.getBoundingClientRect();
-    if (o.left < b.left || o.right > b.right) bar.scrollLeft += o.left - b.left - (b.width - o.width) / 2;
-  }
+  const pg = bar?.querySelector('.nav-link.active')?.closest('.tab-pg');
+  if (pg && r !== lastRoute && bar.clientWidth) bar.scrollLeft = pg.offsetLeft;
+  tabDots();
 
   if (r === 'diario' && lastRoute !== 'diario') NOTAS.entrar();
   else if (lastRoute === 'diario' && r !== 'diario') NOTAS.sair();
   const view = $('#view');
-  view.innerHTML = VIEWS[r]();
+  try {
+    view.innerHTML = VIEWS[r]();
+  } catch (err) {
+    // Um registro fora do formato não pode deixar a tela em branco nem travar o resto do app.
+    console.error(err);
+    view.innerHTML = `<div class="empty">${icon('hoje')}<h3>Não deu para abrir esta tela</h3><p>Algum dado dela veio fora do formato. As outras telas continuam funcionando.</p><button type="button" class="btn primary" data-action="reload">Recarregar</button></div>`;
+  }
   document.title = `${navLabel(r)} · Segundo Cérebro`;
 
   if (r !== lastRoute) {
@@ -602,6 +627,40 @@ function render() {
   lastRoute = r;
   afterRender(r);
   renderDiaPop();
+}
+
+// Bolinhas embaixo do "+": em qual página da barra de baixo você está.
+function tabDots() {
+  const bar = $('.tabbar');
+  const dots = document.querySelectorAll('.tab-dots i');
+  if (!bar || !dots.length || !bar.clientWidth) return;
+  const n = Math.round(bar.scrollLeft / bar.clientWidth);
+  dots.forEach((d, i) => d.classList.toggle('on', i === n));
+}
+
+// "+" da barra de baixo (celular) e botão "Novo" do menu (computador): tudo o que dá para lançar, num lugar só.
+function openNovo() {
+  const op = (cls, action, attrs, ic, rot) =>
+    `<button type="button" class="novo-op ${cls}" data-action="${action}" ${attrs}><span class="novo-ic">${icon(ic)}</span><span>${rot}</span></button>`;
+  openModal(`<div class="modal-body novo">
+    ${modalHead('Novo')}
+    ${
+      finOK()
+        ? `<p class="novo-tit">Finanças</p>
+    <div class="novo-ops">
+      ${op('in', 'fin-new-tx', 'data-tipo="entrada"', 'plus', 'Entrada')}
+      ${op('out', 'fin-new-tx', 'data-tipo="saida"', 'menos', 'Saída')}
+      ${op('tr', 'fin-new-transf', '', 'transferir', 'Transferência')}
+    </div>`
+        : ''
+    }
+    <p class="novo-tit">Rotina</p>
+    <div class="novo-ops">
+      ${op('', 'new-daily', `data-date="${U.todayStr()}"`, 'check', 'Tarefa')}
+      ${op('', 'start-pick', '', 'play', 'Iniciar')}
+      ${op('', 'novo-nota', '', 'nota', 'Anotação')}
+    </div>
+  </div>`);
 }
 
 // "Abrir o dia": a agenda do dia (o antigo Hoje) num pop-up por cima da tela, sem trocar de página.
@@ -649,20 +708,31 @@ function shellHTML() {
   const avatar = u.foto
     ? `<img class="avatar" src="${esc(u.foto)}" alt="" referrerpolicy="no-referrer">`
     : `<span class="avatar">${esc((u.nome || '?')[0])}</span>`;
-  const link = (n) =>
-    `<a href="#/${n.id}" class="nav-link" data-nav="${n.id}">${icon(n.id)}<span>${n.label}</span></a>`;
+  const link = (n, curto) =>
+    `<a href="#/${n.id}" class="nav-link" data-nav="${n.id}">${icon(n.id)}<span>${(curto && n.curto) || n.label}</span></a>`;
+  // Celular: a barra de baixo mostra 4 telas por vez (arrasta para o lado para ver as outras), com o "+" fixo no meio.
+  const itens = navItems();
+  const pgs = [];
+  for (let i = 0; i < itens.length; i += 4) pgs.push(itens.slice(i, i + 4));
+  const pagina = (p) =>
+    `<div class="tab-pg">${p.slice(0, 2).map((n) => link(n, true)).join('')}${p.length < 2 ? '<span></span>' : ''}<span class="tab-vao" aria-hidden="true"></span>${p.slice(2).map((n) => link(n, true)).join('')}</div>`;
   return `
   <div class="app">
     <aside class="sidebar">
       <a class="brand" href="#/painel">${LOGO}<span>Segundo Cérebro</span></a>
-      <nav class="nav" aria-label="Principal">${navItems().map(link).join('')}</nav>
+      <button type="button" class="btn primary side-novo" data-action="novo">${icon('plus')}<span>Novo</span></button>
+      <nav class="nav" aria-label="Principal">${itens.map((n) => link(n)).join('')}</nav>
       <div class="side-user">${avatar}<div><strong>${esc(u.nome || 'Você')}</strong><small>${esc(u.email)}</small></div></div>
     </aside>
     <main class="main">
       ${isDemo ? `<div class="demo-banner">${icon('sparkle')}<span>Modo demonstração: os dados ficam só neste navegador.</span><a href="#/ajustes">Ativar login Google</a></div>` : ''}
       <div id="view" class="view"></div>
     </main>
-    <nav class="tabbar" aria-label="Principal">${navItems().map(link).join('')}</nav>
+    <div class="tabbar-box">
+      <nav class="tabbar" aria-label="Principal">${pgs.map(pagina).join('')}</nav>
+      <button type="button" class="tab-plus" data-action="novo" aria-label="Novo: entrada, saída, transferência, tarefa…" title="Novo">${icon('plus')}</button>
+      ${pgs.length > 1 ? `<div class="tab-dots" aria-hidden="true">${pgs.map(() => '<i></i>').join('')}</div>` : ''}
+    </div>
     <div id="daypop" class="daypop" hidden></div>
   </div>`;
 }
@@ -925,7 +995,7 @@ const pararTopo = (rod, cls = '') =>
     : pararBtn(rod[0], cls);
 
 // Nome na tela: sempre a categoria na frente, uma bolinha e o que é.
-// Ex.: "Cursos • Aula de inglês", "Cursos • Fotografia", "Trabalho • Ronald - Edição de vídeo", "Religião • Igreja".
+// Ex.: "Cursos • Aula de inglês", "Cursos • Fotografia", "Trabalho • Cliente A - Edição de vídeo", "Religião • Igreja".
 function nomePartes(t) {
   const cat = catById(t.categoriaId);
   const cli = cliById(t.clienteId);
@@ -1157,7 +1227,7 @@ function viewPainel() {
 
   return `
   <header class="page-head">
-    <div><p class="eyebrow">${esc(U.fmtDiaLongo(today))} · ${clockHTML()}</p><h1>${saud}, ${esc(firstName())}</h1></div>
+    <div><p class="eyebrow">${agoraHTML()}</p><h1>${saud}, ${esc(firstName())}</h1></div>
     <div class="head-btns">
       <button type="button" class="btn soft" data-action="new-daily" data-date="${today}">${icon('plus')}<span>Tarefa</span></button>
       ${rodando.length ? pararTopo(rodando) : `<button type="button" class="btn primary" data-action="start-pick">${icon('play')}<span>Iniciar</span></button>`}
@@ -1223,7 +1293,9 @@ function viewPainel() {
 // Relógio no horário de Brasília (atualizado a cada segundo pelo mesmo intervalo dos cronômetros).
 const clockHTML = () => `<span class="clock" data-clock>${U.horaBR()}</span>`;
 // "Quarta-feira, 11 de novembro · 14:32": o dia e a hora no alto de todas as telas.
-const agoraHTML = () => `<span data-hoje>${esc(U.fmtDiaLongo(U.todayStr()))}</span> · ${clockHTML()}`;
+// No celular o dia vai curto ("Qua, 2 de dez"), para caber numa linha só.
+const agoraHTML = () =>
+  `<span data-hoje class="so-largo">${esc(U.fmtDiaLongo(U.todayStr()))}</span><span data-hoje-c class="so-curto">${esc(U.fmtDiaMini(U.todayStr()))}</span> · ${clockHTML()}`;
 
 // Hoje: a agenda do dia com os horários. Em cada bloco: ✓ concluir, cronômetro (play/pausa) e notas.
 // As horas com tarefa ficam altas (cabem os botões) e as horas vazias ficam baixinhas.
@@ -1677,7 +1749,7 @@ function catsExcluidasHTML() {
     <ul class="cat-list">${exc
       .map(
         (c) => `<li class="cat-row" style="--c:${c.cor}"><span class="swatch"></span>
-        <div class="cat-info"><strong>${esc(c.nome)}</strong>${c.arquivadaEm ? `<small class="muted">excluída em ${c.arquivadaEm.slice(8, 10)}/${c.arquivadaEm.slice(5, 7)}/${c.arquivadaEm.slice(0, 4)}</small>` : ''}</div>
+        <div class="cat-info"><strong>${esc(c.nome)}</strong>${c.arquivadaEm ? `<small class="muted">excluída em ${esc(`${c.arquivadaEm.slice(8, 10)}/${c.arquivadaEm.slice(5, 7)}/${c.arquivadaEm.slice(0, 4)}`)}</small>` : ''}</div>
         <div class="row-actions"><button type="button" class="btn ghost sm" data-action="cat-restaurar" data-id="${c.id}">Restaurar</button></div>
       </li>`,
       )
@@ -2302,7 +2374,7 @@ async function preparaTarefa({ cliId, catId, itemId, servico = '', pessoa = '', 
 const conjBtn = (k, bloco, dia, on = false) =>
   `<button type="button" class="btn ${on ? 'primary' : 'soft'} sm conj-btn" data-action="${on ? 'start-pick' : 'conj-abrir'}" data-cat="${k.id}" data-bloco="${esc(bloco || '')}" data-dia="${esc(dia || '')}" aria-pressed="${on}" title="${on ? 'Voltar a escolher um só' : 'Mais de um ao mesmo tempo'}">${icon('corrente')}<span><span class="so-largo">Tarefa conjunta</span><span class="so-curto">Conjunta</span></span></button>`;
 
-// "Ronald (Edição) · Orkana (Design)"
+// "Cliente A (Edição) · Cliente B (Design)"
 const conjNomes = (conj) =>
   conj
     .map((e) => {
@@ -3194,7 +3266,7 @@ function parseDias(v) {
     if (['todos', 'todos os dias', 'diario', 'diariamente'].includes(k)) [0, 1, 2, 3, 4, 5, 6].forEach((d) => out.add(d));
     else if (['uteis', 'dias uteis', 'seg-sex', 'seg a sex'].includes(k)) [1, 2, 3, 4, 5].forEach((d) => out.add(d));
     else if (['fds', 'fim de semana', 'fins de semana'].includes(k)) [0, 6].forEach((d) => out.add(d));
-    else if (k in DIA_NOMES) out.add(DIA_NOMES[k]);
+    else if (Object.hasOwn(DIA_NOMES, k)) out.add(DIA_NOMES[k]);
     else if (/^[0-6]$/.test(k)) out.add(Number(k));
     else return null;
   }
@@ -3221,6 +3293,32 @@ const hashId = (s) => {
 };
 
 // Lê o arquivo e monta o plano do que vai entrar, sem gravar nada ainda.
+// Limites do arquivo de importação: quantidade de itens e tamanho de cada texto.
+// Um arquivo enorme ou com textos gigantes gastaria a cota do banco e poderia parar no meio.
+const IMP_MAX = 20000;
+const IMP_TEXTO = { notas: 100000, texto: 300000, observacoes: 5000, itens: 5000, lista: 5000, subtarefas: 5000, servicos: 5000, dias: 500, diasDaSemana: 500 };
+function podaImport(data) {
+  const LISTAS = ['categorias', 'clientes', 'rotina', 'tarefas', 'diario'];
+  const total = LISTAS.reduce((n, k) => n + (Array.isArray(data[k]) ? data[k].length : 0), 0);
+  if (total > IMP_MAX) throw new Error(`Arquivo grande demais: ${total} itens (o limite é ${IMP_MAX} por vez). Divida em partes.`);
+  const out = { ...data };
+  for (const k of LISTAS) {
+    if (!Array.isArray(data[k])) continue;
+    out[k] = data[k].map((it) => {
+      if (typeof it === 'string') return it.slice(0, 300);
+      if (!it || typeof it !== 'object' || Array.isArray(it)) return it;
+      const o = Object.create(null);
+      for (const [c, v] of Object.entries(it)) {
+        if (typeof v === 'string') o[c] = v.slice(0, IMP_TEXTO[c] || 300);
+        else if (Array.isArray(v)) o[c] = v.slice(0, 300).map((x) => (typeof x === 'string' ? x.slice(0, 200) : x));
+        else o[c] = v;
+      }
+      return o;
+    });
+  }
+  return out;
+}
+
 async function planImport(data) {
   if (typeof data === 'string') {
     try {
@@ -3230,6 +3328,7 @@ async function planImport(data) {
     }
   }
   if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Arquivo de importação inválido.');
+  data = podaImport(data);
 
   const plan = { cats: [], clis: [], upd: [], recs: [], tasks: [], diario: [], grupos: [], avisos: [], erros: [] };
   const catMap = new Map(ativas().map((c) => [norm(c.nome), c]));
@@ -3458,6 +3557,7 @@ function openImportPreview(plan) {
 async function applyImport(plan, substituir) {
   const today = U.todayStr();
   const ops = [];
+  const apagar = []; // as exclusões vão por último: se a gravação parar no meio, o que já existia continua lá
   const set = (col, x) => {
     const { _duplicada, ...data } = x;
     ops.push({ type: 'set', col, id: x.id, data });
@@ -3466,18 +3566,14 @@ async function applyImport(plan, substituir) {
   if (substituir) {
     // Mesma regra de excluir uma tarefa fixa: some dos próximos dias, o passado e o concluído ficam.
     const futuras = await db.range('dailyTasks', 'data', today, '9999-12-31');
-    futuras.filter((t) => t.origem === 'fixa' && !temRegistro(t)).forEach((t) => ops.push({ type: 'delete', col: 'dailyTasks', id: t.id }));
-    S.recurring.forEach((r) => ops.push({ type: 'delete', col: 'recurringTasks', id: r.id }));
-    S.recurring = [];
+    futuras.filter((t) => t.origem === 'fixa' && !temRegistro(t)).forEach((t) => apagar.push({ type: 'delete', col: 'dailyTasks', id: t.id }));
+    S.recurring.forEach((r) => apagar.push({ type: 'delete', col: 'recurringTasks', id: r.id }));
   }
   const recs = plan.recs.filter((r) => substituir || !r._duplicada);
 
   plan.cats.forEach((c) => set('categories', c));
   plan.clis.forEach((c) => set('clients', c));
-  plan.upd.forEach((u) => {
-    ops.push({ type: 'update', col: u.col, id: u.id, data: u.data });
-    Object.assign((u.col === 'clients' ? cliById : catById)(u.id) || {}, u.data);
-  });
+  plan.upd.forEach((u) => ops.push({ type: 'update', col: u.col, id: u.id, data: u.data }));
   recs.forEach((r) => set('recurringTasks', r));
   // Junta (merge) com a tarefa que já existir: o tempo, as sessões e o que já foi concluído no app não se perdem.
   plan.tasks.forEach(({ concluido, removido, notas, ...t }) =>
@@ -3487,15 +3583,42 @@ async function applyImport(plan, substituir) {
   plan.diario.forEach((j) =>
     ops.push({ type: 'set', col: 'journal', id: j.id, data: { data: j.data, titulo: j.titulo, texto: j.texto, grupoId: j.grupoId, anexos: [], criadoEm: agora, atualizadoEm: agora } }));
 
+  // Grava primeiro e só depois diz que importou. Sem internet a gravação fica na fila do aparelho:
+  // depois de alguns segundos o app segue, e o envio termina sozinho quando a conexão voltar.
+  closeModal();
+  toast('Importando… não feche o app.');
+  let falha = null;
+  let gravou = false;
+  const gravacao = db.batch([...ops, ...apagar]).then(
+    () => (gravou = true),
+    (err) => {
+      console.error(err);
+      if (falha === null) return (falha = err);
+      toast('Parte da importação não foi gravada. Confira a internet e importe o arquivo de novo.', 8000);
+    },
+  );
+  await Promise.race([gravacao, new Promise((ok) => setTimeout(ok, 8000))]);
+  const recarrega = () => {
+    S.days = {};
+    S.ensured = new Set();
+    S.ranges = new Set();
+    NOTAS.reset();
+  };
+  if (falha) {
+    recarrega();
+    await loadAll().catch(() => {});
+    render();
+    return toast('A importação parou no meio. O que já existia continua lá: confira a internet e importe o arquivo de novo.', 8000);
+  }
+  falha = false; // daqui em diante, erro de gravação vira aviso (acima)
+
+  plan.upd.forEach((u) => Object.assign((u.col === 'clients' ? cliById : catById)(u.id) || {}, u.data));
   S.categories.push(...plan.cats);
   sortCats();
   S.clients.push(...plan.clis);
+  if (substituir) S.recurring = [];
   S.recurring.push(...recs.map(({ _duplicada, ...r }) => r));
-  S.days = {};
-  S.ensured = new Set();
-  S.ranges = new Set();
-  NOTAS.reset();
-  persist(db.batch(ops));
+  recarrega();
 
   const partes = [
     plan.cats.length && `${plan.cats.length} categoria(s)`,
@@ -3506,7 +3629,7 @@ async function applyImport(plan, substituir) {
     plan.diario.length && `${plan.diario.length} anotação(ões)`,
   ].filter(Boolean);
   closeModal();
-  toast(partes.length ? `Importado: ${partes.join(', ')}.` : 'Nada novo para importar.');
+  toast(partes.length ? `Importado: ${partes.join(', ')}.${gravou ? '' : ' Vai para a nuvem quando a internet voltar.'}` : 'Nada novo para importar.');
   location.hash = recs.length ? '#/rotina' : '#/calendario';
   render();
 }
@@ -3708,8 +3831,20 @@ async function unregisterPush() {
   if (!lsGet(tokenKey())) return;
   lsSet(tokenKey(), null);
   const timeout = new Promise((r) => setTimeout(r, 3000));
-  await Promise.race([db.remove('devices', deviceId()).catch(() => {}), timeout]);
-  deletePushToken().catch(() => {});
+  await Promise.race([Promise.allSettled([db.remove('devices', deviceId()), deletePushToken()]), timeout]);
+}
+
+// Sair não deixa rastro desta conta no aparelho: avisos já mostrados, marcas de aviso e preferências locais.
+async function limpaAparelho() {
+  try {
+    const reg = await navigator.serviceWorker?.getRegistration();
+    (await reg?.getNotifications?.())?.forEach((n) => n.close());
+  } catch {}
+  try {
+    Object.keys(localStorage)
+      .filter((k) => k.startsWith(NOTIF_KEY) || k === 'rotina:fin-oculto')
+      .forEach((k) => localStorage.removeItem(k));
+  } catch {}
 }
 
 async function showLocal(title, opts) {
@@ -4870,11 +5005,14 @@ const ACTIONS = {
     // Sair apaga a cópia dos dados guardada neste aparelho. Antes, confere se tudo já chegou ao servidor.
     if (!(await tudoEnviado()) && !(await ask('Algumas alterações ainda não foram enviadas (sem internet?). Se sair agora, elas se perdem. Sair mesmo assim?', 'Sair mesmo assim'))) return;
     await unregisterPush(); // este aparelho para de receber os avisos desta conta
-    lsSet('on', null);
+    await limpaAparelho();
     await signOut();
   },
 
-  'logout-now': () => signOut(),
+  'logout-now': async () => {
+    await limpaAparelho();
+    return signOut();
+  },
   reload: () => location.reload(),
 
   'acesso-admin': ({ email }) => {
@@ -5019,6 +5157,14 @@ const ACTIONS = {
     if (t) openFinish(t);
   },
   'start-pick': ({ cli, cat, item, bloco, dia }) => openStart({ cli, cat, item, bloco, dia }),
+  novo: () => openNovo(),
+  // Anotação nova a partir do "+": vai para a tela de Anotações e já abre a nota em branco.
+  'novo-nota': () => {
+    closeModal();
+    if (currentRoute() === 'diario') return NOTAS.nova();
+    window.addEventListener('hashchange', () => setTimeout(() => NOTAS.nova(), 0), { once: true });
+    location.hash = '#/diario';
+  },
   'conj-abrir': ({ cat, bloco, dia }) => {
     if (!catById(cat)) return;
     if (S.conj?.cat !== cat) S.conj = { cat, sel: [], serv: {}, pes: {} };
@@ -5344,6 +5490,7 @@ const ACTIONS = {
   'import-text': () => {
     const txt = $('[data-import-text]')?.value || '';
     if (!txt.trim()) return toast('Cole o conteúdo do arquivo primeiro.');
+    if (txt.length > 5_000_000) return toast('Texto grande demais para importar.');
     startImport(txt);
   },
   'import-confirm': () => {
@@ -5597,6 +5744,10 @@ setInterval(() => {
   const dia = U.fmtDiaLongo(U.todayStr());
   document.querySelectorAll('[data-hoje]').forEach((el) => {
     if (el.textContent !== dia) el.textContent = dia;
+  });
+  const mini = U.fmtDiaMini(U.todayStr());
+  document.querySelectorAll('[data-hoje-c]').forEach((el) => {
+    if (el.textContent !== mini) el.textContent = mini;
   });
 }, 1000);
 

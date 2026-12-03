@@ -5,7 +5,7 @@ const pad = (n) => String(n).padStart(2, '0');
 export const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 
 export const parseYmd = (s) => {
-  const [y, m, d] = s.split('-').map(Number);
+  const [y, m, d] = String(s ?? '').split('-').map(Number);
   return new Date(y, m - 1, d);
 };
 
@@ -16,7 +16,7 @@ export const addDays = (s, n) => {
 };
 
 export const addMonths = (yyyyMm, n) => {
-  const [y, m] = yyyyMm.split('-').map(Number);
+  const [y, m] = String(yyyyMm ?? '').split('-').map(Number);
   const d = new Date(y, m - 1 + n, 1);
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
 };
@@ -35,10 +35,21 @@ export const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 const fmtLongo = new Intl.DateTimeFormat('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' });
 const fmtMesAno = new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric' });
 
-export const fmtDiaLongo = (s) => cap(fmtLongo.format(parseYmd(s)));
+// Data fora do formato (registro estragado, importação sem data): mostra "Sem data" em vez de derrubar a tela.
+const fmtData = (fmt, s, semPonto) => {
+  const d = parseYmd(s);
+  if (Number.isNaN(d.getTime())) return 'Sem data';
+  const t = fmt.format(d);
+  return cap(semPonto ? t.replace(/\./g, '') : t);
+};
+
+export const fmtDiaLongo = (s) => fmtData(fmtLongo, s);
 const fmtCurto = new Intl.DateTimeFormat('pt-BR', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' });
-export const fmtDiaCurto = (s) => cap(fmtCurto.format(parseYmd(s)).replace(/\./g, ''));
-export const fmtMes = (yyyyMm) => cap(fmtMesAno.format(parseYmd(`${yyyyMm}-01`)));
+export const fmtDiaCurto = (s) => fmtData(fmtCurto, s, true);
+// "Qua, 2 de dez": o dia bem curto, para o alto das telas no celular.
+const fmtMini = new Intl.DateTimeFormat('pt-BR', { weekday: 'short', day: 'numeric', month: 'short' });
+export const fmtDiaMini = (s) => fmtData(fmtMini, s, true);
+export const fmtMes = (yyyyMm) => fmtData(fmtMesAno, `${yyyyMm}-01`);
 
 export const relativo = (s) => {
   const diff = Math.round((parseYmd(s) - parseYmd(todayStr())) / 86400000);
@@ -49,7 +60,7 @@ export const relativo = (s) => {
 };
 
 export const toMin = (hhmm) => {
-  if (!hhmm) return null;
+  if (!hhmm || typeof hhmm !== 'string') return null;
   const [h, m] = hhmm.split(':').map(Number);
   return h * 60 + m;
 };

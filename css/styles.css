@@ -606,6 +606,10 @@ code {
   margin-bottom: 4px;
 }
 
+.empty .btn {
+  margin-top: 14px;
+}
+
 /* ==========================================================================
    Login
    ========================================================================== */
@@ -5320,4 +5324,203 @@ dialog:has(.anexo-ver) { width: min(880px, calc(100% - 24px)); }
   .grupo-info { font-size: 12px; }
   .grupo-data { font-size: 11.5px; align-items: flex-start; }
   .grupo-data .i { margin-top: 1px; }
+}
+
+/* ==========================================================================
+   v48: barra de baixo com o "+" no meio, folha "Novo", Finanças mais enxuta
+   ========================================================================== */
+
+.tabbar-box { display: none; }
+.side-novo { justify-content: flex-start; gap: 10px; min-height: 42px; margin: -6px 0; padding: 0 14px; border-radius: 12px; font-size: 14.5px; }
+.side-novo .i { width: 18px; height: 18px; }
+
+@media (max-width: 899px) {
+  .tabbar-box {
+    display: block;
+    position: fixed;
+    inset: auto 0 0 0;
+    z-index: 20;
+    height: calc(var(--tabbar) + env(safe-area-inset-bottom));
+    padding-bottom: env(safe-area-inset-bottom);
+    background: color-mix(in srgb, var(--surface) 94%, transparent);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border-top: 1px solid var(--border);
+  }
+  .tabbar {
+    position: static;
+    display: flex;
+    height: var(--tabbar);
+    padding: 0;
+    border: 0;
+    background: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    scrollbar-width: none;
+    overscroll-behavior-x: contain;
+  }
+  .tab-pg {
+    flex: 0 0 100%;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 70px minmax(0, 1fr) minmax(0, 1fr);
+    padding: 0 6px;
+    scroll-snap-align: start;
+    scroll-snap-stop: always;
+  }
+  .tabbar .nav-link { flex: initial; min-width: 0; padding: 7px 2px 9px; gap: 4px; font-size: 10.5px; font-weight: 600; scroll-snap-align: none; }
+  .tabbar .nav-link span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  .tabbar .nav-link .i { width: 22px; height: 22px; }
+  .tab-plus {
+    position: absolute;
+    left: 50%;
+    top: -20px;
+    display: grid;
+    place-items: center;
+    width: 56px;
+    height: 56px;
+    margin-left: -28px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: var(--accent);
+    color: var(--accent-text);
+    box-shadow: 0 0 0 5px var(--bg), 0 8px 20px color-mix(in srgb, var(--accent) 40%, transparent);
+    transition: transform 0.12s;
+  }
+  .tab-plus:active { transform: scale(0.94); }
+  .tab-plus .i { width: 26px; height: 26px; stroke-width: 2.4; }
+  .tab-dots { position: absolute; left: 50%; top: 46px; display: flex; gap: 4px; transform: translateX(-50%); pointer-events: none; }
+  .tab-dots i { width: 5px; height: 5px; border-radius: 3px; background: color-mix(in srgb, var(--muted) 55%, transparent); transition: width 0.15s, background 0.15s; }
+  .tab-dots i.on { width: 12px; background: var(--accent); }
+  .view { padding-bottom: calc(var(--tabbar) + 40px + env(safe-area-inset-bottom)); }
+  body.pop-aberto .tabbar-box { display: none; }
+}
+
+/* Folha "Novo" */
+.novo-tit { margin: 16px 0 8px; font-size: 11.5px; font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase; color: var(--faint); }
+.novo .modal-head + .novo-tit { margin-top: 2px; }
+.novo-ops { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.novo-op {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 14px 4px 12px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 13.5px;
+  font-weight: 600;
+  transition: border-color 0.15s, transform 0.1s;
+}
+.novo-op:hover { border-color: var(--accent); }
+.novo-op:active { transform: scale(0.97); }
+.novo-ic { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); }
+.novo-ic .i { width: 22px; height: 22px; }
+.novo-op.in .novo-ic { background: var(--pos-soft); color: var(--pos); }
+.novo-op.out .novo-ic { background: var(--neg-soft); color: var(--neg); }
+
+/* Finanças: cabeçalho, abas e o seletor dentro do Extrato */
+.fin-head { flex-wrap: wrap; gap: 10px 8px; }
+.fin-tit { flex: 1; min-width: 0; }
+.fin-acts { display: flex; align-items: center; gap: 2px; }
+.fin-calc-btn { margin-right: 0; }
+.fin-olho.on { color: var(--accent); background: var(--accent-soft); }
+.fin-sub { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 2px; margin: 0 0 12px; padding: 3px; border-radius: 12px; background: var(--surface-2); }
+.fin-sub-b { min-height: 34px; padding: 0 6px; border: 0; border-radius: 9px; background: none; color: var(--muted); font-size: 13.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fin-sub-b.on { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgb(0 0 0 / 0.14); }
+@media (min-width: 900px) {
+  .fin-sub { display: inline-grid; min-width: 520px; }
+}
+@media (max-width: 899px) {
+  .fin-quick { display: none; }
+  .fin-head .fin-mes { order: 3; width: 100%; padding: 2px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); }
+  .fin-head .fin-mes-nome { background: none; }
+}
+
+/* Resumo: entradas e saídas do mês logo abaixo do saldo */
+.fin-kpis.duo { grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 12px 0 4px; }
+button.kpi { border: 1px solid transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; transition: border-color 0.15s; }
+button.kpi:hover { border-color: var(--border); }
+.kpi-rot { display: flex; align-items: center; gap: 4px; color: var(--muted); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.kpi-rot .i { width: 14px; height: 14px; stroke-width: 2.6; }
+.kpi-rot .kpi-mes { margin-left: -4px; }
+@media (max-width: 359px) { .kpi-rot .kpi-mes { display: none; } }
+.kpi.in .kpi-rot .i { color: var(--pos); }
+.kpi.out .kpi-rot .i { color: var(--neg); }
+.kpi small { font-size: 11.5px; }
+
+/* ==========================================================================
+   v48: acabamento geral (cabeçalhos numa linha, textos de ajuda menores, tudo mais junto)
+   ========================================================================== */
+
+.page-head { gap: 12px; margin-bottom: 16px; }
+.page-head > div:first-child { min-width: 0; }
+.page-head .eyebrow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.intro { margin: -6px 0 14px; font-size: 13.5px; line-height: 1.45; }
+
+@media (max-width: 899px) {
+  h1 { font-size: 23px; }
+  .page-head { align-items: center; margin-bottom: 14px; }
+}
+
+/* Finanças: abas e botões de lançar na mesma linha (computador); no celular quem lança é o "+" */
+.fin-bar { display: flex; align-items: center; gap: 12px; margin: 0 0 14px; }
+.fin-bar .fin-tabs { flex: 1; min-width: 0; margin: 0; }
+.fin-bar .fin-quick { display: flex; gap: 6px; margin: 0; }
+.fin-bar .fin-q { flex-direction: row; min-height: 38px; padding: 0 14px 0 10px; border-radius: 99px; font-size: 14px; }
+.fin-bar .fin-q:hover { border-color: var(--accent); }
+@media (max-width: 899px) {
+  .fin-bar { display: block; margin-bottom: 12px; }
+  .fin-bar .fin-quick { display: none; }
+}
+@media (max-width: 520px) {
+  .fin-cartao .btn-row { flex-wrap: nowrap; }
+  .fin-cartao .btn-row .btn { flex: 1; min-width: 0; padding: 0 8px; }
+}
+
+/* Cartão do saldo e do dia: um leve brilho da cor do app, para ser o primeiro lugar em que o olho cai */
+.fin-saldo,
+.dash .hero {
+  background:
+    radial-gradient(120% 90% at 0% 0%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 62%),
+    var(--surface);
+}
+.fin-saldo .fin-big { font-size: 34px; }
+
+/* Tudo um pouco mais junto no celular */
+@media (max-width: 899px) {
+  .fin-grid { gap: 12px; }
+  .fin-grid > .card, .fin-vazio { padding: 16px; }
+  .dash .card { padding: 16px; }
+  .fin-saldo .fin-big { font-size: 31px; }
+}
+
+/* Painel no computador: os três cartões de cima com a mesma altura (sem "degrau" entre eles) */
+@media (min-width: 1181px) {
+  .dash > .hero, .dash > .now, .dash > .week { align-self: stretch; }
+}
+
+/* Extrato no celular: os quatro filtros (Tudo, Saídas, Entradas, Futuras) numa linha só */
+@media (max-width: 520px) {
+  .fin-ext-f .tab-chips { flex-wrap: nowrap; overflow-x: auto; gap: 5px; padding-bottom: 0; }
+  .fin-ext-f .tab-chip { flex: 1 0 auto; justify-content: center; min-height: 34px; padding: 0 10px; font-size: 13px; }
+}
+@media (max-width: 359px) {
+  .fin-sub-b { padding: 0 2px; font-size: 12.5px; }
+  .fin-ext-f .tab-chip { padding: 0 8px; font-size: 12.5px; }
+}
+
+/* Ajustes no computador: duas colunas, para não sobrar meia tela vazia */
+@media (min-width: 1100px) {
+  .settings { display: block; max-width: 1040px; columns: 2; column-gap: 16px; }
+  .settings > .card { break-inside: avoid; margin: 0 0 16px; }
+}
+
+/* O aviso sobe um pouco no celular, para não encostar no "+" que sai da barra */
+@media (max-width: 899px) {
+  #toast { bottom: calc(var(--tabbar) + env(safe-area-inset-bottom) + 36px); }
 }

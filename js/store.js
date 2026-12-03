@@ -6,6 +6,7 @@
 
 import { firebaseConfig } from './firebase-config.js';
 
+// Ao trocar a versão, troque também na trava (CSP) do index.html: ela só libera esta pasta do gstatic.
 const SDK = 'https://www.gstatic.com/firebasejs/12.19.0';
 
 export const isDemo = !firebaseConfig?.apiKey;
@@ -90,6 +91,22 @@ const bytesDeB64 = (s) => {
 // ou espaço no id não foi criado pelo app: fica de fora, para nunca entrar no HTML da tela.
 export const idOk = (id) => typeof id === 'string' && id.length > 0 && id.length <= 200 && !/["'`<>&\\\s]/.test(id);
 
+// Marca de "ainda falta apagar a cópia offline" (ver signOut).
+const LIMPAR_KEY = 'rotina:limpar-offline';
+const limparPendente = () => {
+  try {
+    return localStorage.getItem(LIMPAR_KEY) === '1';
+  } catch {
+    return false;
+  }
+};
+const marcaLimpar = (on) => {
+  try {
+    if (on) localStorage.setItem(LIMPAR_KEY, '1');
+    else localStorage.removeItem(LIMPAR_KEY);
+  } catch {}
+};
+
 // Firestore não aceita undefined; o id vai no caminho, não no documento.
 const clean = (obj) => {
   const o = { ...obj };
@@ -117,6 +134,18 @@ async function createFirebase() {
     });
   } catch {
     fdb = fs.getFirestore(app);
+  }
+
+  // A saída anterior não conseguiu apagar a cópia dos dados deste aparelho (app aberto em outra aba, por exemplo):
+  // apaga agora, antes de qualquer leitura. Com alguém logado a cópia está em uso; a próxima saída tenta de novo.
+  if (limparPendente()) {
+    try {
+      await auth.authStateReady();
+      if (!auth.currentUser) {
+        await fs.clearIndexedDbPersistence(fdb);
+        marcaLimpar(false);
+      }
+    } catch {}
   }
 
   let uid = null;
@@ -189,10 +218,14 @@ async function createFirebase() {
     async signOut() {
       await authMod.signOut(auth);
       // Não deixa os dados desta conta guardados no aparelho depois de sair.
+      let limpou = false;
       try {
         await fs.terminate(fdb);
         await fs.clearIndexedDbPersistence(fdb);
+        limpou = true;
       } catch {}
+      // Não deu para apagar agora: fica marcado e o app apaga na próxima vez que abrir.
+      marcaLimpar(!limpou);
       location.reload();
     },
     synced: (ms) =>

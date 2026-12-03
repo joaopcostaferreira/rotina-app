@@ -200,7 +200,7 @@ notificacoes/           script que envia os avisos (roda no GitHub Actions)
 
 - **Quem entra**: só os e-mails liberados na coleção `permitidos`, com login Google. Sem login, o banco recusa qualquer leitura ou gravação.
 - **Cada conta só vê o que é dela**: as regras do Firestore (`firestore.rules`) valem para tarefas, finanças, anotações e arquivos.
-- **Arquivos anexados**: trafegam por HTTPS, ficam criptografados nos servidores do Google e o conteúdo deles não é copiado para o aparelho (nem pelo modo offline).
+- **Arquivos anexados**: trafegam por HTTPS, ficam criptografados nos servidores do Google e o conteúdo deles não é copiado para o aparelho (nem pelo modo offline). A exceção é a miniatura das fotos: ela fica dentro da anotação, então entra na cópia offline e sai junto com ela ao sair da conta.
 - **Política de conteúdo (CSP)** no `index.html`: o navegador só roda os scripts do próprio app e do Firebase. Código colado dentro de um texto, nome de arquivo ou backup importado não executa.
 - **Sair da conta** apaga a cópia offline dos dados naquele aparelho.
 - O app não abre dentro de outra página (proteção contra clique enganoso).

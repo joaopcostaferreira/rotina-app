@@ -52,7 +52,13 @@ export function createNotas(ctx) {
   // Grupo que não existe mais (apagado em outro aparelho): a anotação conta como solta.
   const grupoIdDe = (e) => grupoDe(e.grupoId)?.id || null;
   const gruposOrdenados = () => [...(S.grupos || [])].filter((g) => g.nome).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
-  const anexosDe = (e) => (Array.isArray(e?.anexos) ? e.anexos.filter((a) => a && a.id && a.nome) : []);
+  // O nome do arquivo vem do banco: passa de novo pela limpeza (barras, caracteres que disfarçam a extensão).
+  const anexosDe = (e) =>
+    Array.isArray(e?.anexos)
+      ? e.anexos
+          .filter((a) => a && a.id && typeof a.nome === 'string' && a.nome)
+          .map((a) => (a.nome === nomeLimpo(a.nome) ? a : { ...a, nome: nomeLimpo(a.nome) }))
+      : [];
   const usado = () => notas().reduce((s, e) => s + anexosDe(e).reduce((x, a) => x + (Number(a.tamanho) || 0), 0), 0);
 
   function tam(n) {
@@ -141,6 +147,13 @@ export function createNotas(ctx) {
 
   const busca = () => Promise.all([db.list('journal'), db.list('journalGroups')]);
   const guarda = ([rows, gs]) => {
+    // Registro fora do formato (gravado por fora do app): acerta só na memória, para não derrubar a tela.
+    const txt = (v) => (typeof v === 'string' ? v : v == null ? '' : String(v));
+    for (const r of rows) {
+      r.titulo = txt(r.titulo);
+      r.texto = txt(r.texto);
+    }
+    for (const g of gs) g.nome = txt(g.nome);
     S.journal = Object.fromEntries(rows.map((r) => [r.id, r]));
     S.grupos = gs;
   };
@@ -154,11 +167,19 @@ export function createNotas(ctx) {
         if (g !== geracao) return; // trocou de conta no meio do caminho
         guarda(r);
         render();
+        if (querNova) nova();
       })
       .catch((err) => g === geracao && toast(errMsg(err)))
       .finally(() => {
         if (g === geracao) carregando = false;
       });
+  }
+
+  // Veio do "+" (Novo → Anotação): abre a nota em branco assim que as anotações estiverem carregadas.
+  let querNova = false;
+  function nova() {
+    querNova = !S.journal;
+    if (S.journal) ACTIONS['nota-nova']();
   }
 
   // Abriu a tela de novo: confere em segundo plano se outro aparelho mudou algo.
@@ -990,5 +1011,5 @@ export function createNotas(ctx) {
   }
 
   reset();
-  return { view, ACTIONS, FORMS: { grupo: saveGrupo }, onInput, onChange, entrar, sair, reset, exportar, temAlgo, dataDe };
+  return { view, ACTIONS, FORMS: { grupo: saveGrupo }, onInput, onChange, entrar, sair, reset, exportar, temAlgo, dataDe, nova };
 }

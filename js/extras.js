@@ -115,6 +115,13 @@ export function createExtras(ctx) {
         carregando = true;
         Promise.all([db.list('aniversarios'), db.list('datasCats')])
           .then(([rows, cs]) => {
+            // Registro fora do formato (gravado por fora do app): acerta só na memória, para não derrubar a tela.
+            const faixa = (v, max) => Math.min(max, Math.max(1, Math.trunc(Number(v)) || 1));
+            for (const x of [...rows, ...cs]) x.nome = typeof x.nome === 'string' ? x.nome : x.nome == null ? '' : String(x.nome);
+            for (const a of rows) {
+              a.mes = faixa(a.mes, 12);
+              a.dia = faixa(a.dia, 31);
+            }
             S.anivs = rows;
             S.datasCats = cs;
             render();

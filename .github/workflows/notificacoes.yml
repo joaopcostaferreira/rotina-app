@@ -21,17 +21,21 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      # As actions ficam presas no código exato (SHA), não na etiqueta: uma etiqueta pode ser trocada por quem
+      # invadir a action, e este job recebe a chave do Firebase.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false # não guarda o token do GitHub na pasta (o passo de enviar não precisa dele)
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
 
       - name: Instalar dependências
         working-directory: notificacoes
-        run: npm install --no-audit --no-fund --loglevel=error
+        # npm ci instala exatamente as versões do package-lock.json (com conferência de integridade)
+        # e --ignore-scripts não deixa nenhum pacote rodar código na instalação.
+        run: npm ci --ignore-scripts --no-audit --no-fund --loglevel=error
 
       - name: Enviar avisos
         working-directory: notificacoes
