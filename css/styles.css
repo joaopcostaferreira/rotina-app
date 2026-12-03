@@ -7083,3 +7083,44 @@ button.doc-card:focus-visible { outline: 3px solid var(--accent); outline-offset
 @media (max-width: 350px) {
   .doc-op { padding: 9px 2px 7px; font-size: 11.5px; letter-spacing: -0.01em; }
 }
+
+/* v55: moedas (saldo total em outra moeda, cotação em Ajustes, moeda do cartão) */
+.fin-hero-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.fin-hero-moeda {
+  display: inline-flex; align-items: center; gap: 5px; height: 30px; padding: 0 10px 0 8px;
+  border: 1px solid rgb(255 255 255 / 0.28); border-radius: 999px; background: rgb(255 255 255 / 0.16);
+  color: #fff; font: inherit; font-size: 13px; font-weight: 800; cursor: pointer;
+}
+.fin-hero-moeda svg { width: 16px; height: 16px; }
+.fin-hero-moeda:hover { background: rgb(255 255 255 / 0.26); }
+.fin-hero-v.com-c { margin-bottom: 0; }
+.fin-hero-c { margin: 0 0 14px; font-size: 13px; font-weight: 600; opacity: 0.86; font-variant-numeric: tabular-nums; }
+.fin-mt { display: grid; gap: 8px; margin-top: 6px; }
+.fin-mt-b {
+  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 54px; padding: 8px 14px 8px 10px;
+  border: 1.5px solid var(--border); border-radius: 16px; background: var(--surface); color: var(--text);
+  font: inherit; font-size: 14.5px; font-weight: 650; text-align: left; cursor: pointer;
+}
+.fin-mt-b .grow { flex: 1; min-width: 0; }
+.fin-mt-b .fin-moeda-s { background: var(--surface-2); }
+.fin-mt-b strong { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.fin-mt-b.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 9%, var(--surface)); }
+.fin-mt-b:disabled { opacity: 0.5; cursor: default; }
+.fin-mt-b:disabled strong { font-weight: 600; color: var(--muted); }
+.fin-mt-aj { display: inline-flex; align-items: center; gap: 6px; margin-top: 14px; color: var(--accent); font-size: 13.5px; font-weight: 700; text-decoration: none; }
+.fin-mt-aj svg { width: 15px; height: 15px; }
+.cot-lista { display: grid; gap: 8px; margin: 10px 0 6px; }
+.cot-l { display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 600; }
+.cot-l .grow { flex: 1; min-width: 0; }
+.cot-l .fin-moeda-s { background: var(--surface-2); }
+.cot-in { display: flex; align-items: center; gap: 6px; width: 132px; height: 42px; padding: 0 10px; border: 1.5px solid var(--border); border-radius: 12px; background: var(--surface); }
+.cot-in:focus-within { border-color: var(--accent); }
+.cot-in small { color: var(--muted); font-size: 12.5px; font-weight: 700; }
+.cot-in input { flex: 1; min-width: 0; width: 100%; border: 0; outline: 0; background: none; color: var(--text); font: inherit; font-size: 15px; font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }
+.cot-pe { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 8px; }
+.cot-pe small { font-size: 12.5px; }
+.fin-form .hint[data-k-moeda] { margin-bottom: 8px; }
+@media (max-width: 350px) {
+  .cot-in { width: 116px; }
+  .fin-hero-moeda { height: 28px; padding: 0 8px 0 7px; }
+}

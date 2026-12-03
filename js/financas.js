@@ -246,12 +246,28 @@ export function createFin(ctx) {
   const temCambio = (m) => Number(S.profile?.finCambio?.[m]) > 0;
   const moedaConta = (id) => (id && contaById(id)?.moeda) || null;
   const simbolo = (m) => (MOEDAS.find((x) => x[0] === (m || 'BRL')) || MOEDAS[0])[2];
-  // Valor do lançamento em reais (cartão é sempre em real).
+  // Valor do lançamento em reais. Compra no cartão fica na moeda da conta que paga a fatura (contaId).
   const vr = (t) => (t.contaId ? t.valor * cambio(moedaConta(t.contaId)) : t.valor);
   const dinReal = (v, m) => (m ? fmtMoeda[m].format(r2(v) || 0).replace(/\u00a0/g, ' ') : brlReal(v));
   const din = (v, m) => (S.finOculto ? OCULTO : dinReal(v, m));
   const temMoeda = () => F().contas.some((c) => c.moeda && !c.arquivada);
   const emReais = (sal) => r2(F().contas.reduce((s, c) => s + (sal[c.id] || 0) * cambio(c.moeda), 0));
+  // Cartão: os gastos, a fatura e o limite ficam na moeda da conta que paga a fatura.
+  const moedaK = (k) => moedaConta(k?.contaId);
+  const somaK = (k, arr) => (moedaK(k) ? r2(soma(arr) / cambio(moedaK(k))) : soma(arr));
+  const dinK = (k, v) => din(v, moedaK(k));
+  // Saldo total em outra moeda (escolha do usuário; sem cotação, volta para o real).
+  const moedaTotal = () => {
+    const m = moedaOk(S.profile?.finMoedaTotal);
+    return m && temCambio(m) ? m : null;
+  };
+  // Cotação digitada: "5,6383", "5.6383" ou "R$ 5,64" (sem arredondar para centavos).
+  const cotDe = (txt) => {
+    let t = String(txt ?? '').replace(/[R$\s ]/g, '');
+    if (t.includes(',')) t = t.replace(/\./g, '').replace(',', '.');
+    return t ? Number(t) : NaN;
+  };
+  const fmtCot = (v) => String(Math.round(v * 10000) / 10000).replace('.', ',');
 
   // "1.234,56", "1234,56", "1234.56" e "R$ 50" viram número.
   function valorDe(txt) {
@@ -351,6 +367,7 @@ export function createFin(ctx) {
   const doMes = (ym) => F().tx.filter((t) => t.data?.startsWith(ym));
   const doCartao = (id) => F().tx.filter((t) => t.cartaoId === id);
   const usado = (k) => soma(doCartao(k.id).filter((t) => !t.realizado && t.tipo === 'saida'));
+  const usadoK = (k) => somaK(k, doCartao(k.id).filter((t) => !t.realizado && t.tipo === 'saida'));
   const fatura = (k, ym) => doCartao(k.id).filter((t) => t.data?.startsWith(ym) && t.tipo === 'saida');
   const fatPaga = (k, ym) => {
     const f = fatura(k, ym);
@@ -435,6 +452,7 @@ export function createFin(ctx) {
 
   function view() {
     viraMes();
+    cotacaoDoDia();
     if (!S.fin) {
       load();
       return `<header class="page-head"><div><p class="eyebrow">Dinheiro · ${ctx.agora()}</p><h1>Finanças</h1></div></header>
@@ -534,6 +552,7 @@ export function createFin(ctx) {
   function resumoHTML() {
     const sal = saldos();
     const total = emReais(sal);
+    const mt = moedaTotal();
     const ym = S.finMes;
     const mes = doMes(ym).filter((t) => (t.contaId || t.cartaoId) && !ehSaldoIni(t));
     const ent = mes.filter((t) => t.tipo === 'entrada');
@@ -572,7 +591,7 @@ export function createFin(ctx) {
       pref('finVerContas', true) && contas.length
         ? `<section class="card fin-contasbox">
           <header class="fin-sec-head"><h2 class="card-title">${icon('banco')}Contas</h2>
-            <span class="fin-sec-btns">${temMoeda() ? `<button type="button" class="btn soft sm" data-action="fin-converter" title="Passar dinheiro de uma moeda para outra">${icon('cambio')}Converter</button>` : ''}
+            <span class="fin-sec-btns"><button type="button" class="btn soft sm" data-action="fin-converter" title="Passar dinheiro de uma moeda para outra">${icon('cambio')}Converter</button>
             <button type="button" class="icon-btn sm" data-action="fin-tab" data-tab="contas" aria-label="Gerenciar contas e cartões" title="Gerenciar contas e cartões">${icon('edit')}</button></span></header>
           <ul class="fin-contas">${contas.map(linhaConta).join('')}</ul>
         </section>`
@@ -582,8 +601,10 @@ export function createFin(ctx) {
     return `<div class="fin-grid fin-r">
       <div class="fin-col">
         <section class="fin-hero">
-          <p class="fin-hero-l">Saldo total</p>
-          <p class="fin-hero-v">${brl(total)}</p>
+          <div class="fin-hero-top"><p class="fin-hero-l">Saldo total</p>
+            <button type="button" class="fin-hero-moeda" data-action="fin-moeda-total" aria-label="Escolher a moeda do saldo total" title="Mostrar o saldo em outra moeda">${icon('cambio')}<span>${esc(simbolo(mt))}</span></button></div>
+          <p class="fin-hero-v${mt ? ' com-c' : ''}">${mt ? din(total / cambio(mt), mt) : brl(total)}</p>
+          ${mt ? `<p class="fin-hero-c">≈ ${brl(total)}</p>` : ''}
           <div class="fin-hero-io">${io('in', 'receitas', 'Entradas', ent, 'falta receber')}${io('out', 'despesas', 'Saídas', sai, 'falta pagar')}</div>
         </section>
         <div class="fin-pills">
@@ -999,7 +1020,7 @@ export function createFin(ctx) {
   function cartaoLinha(k, ym, atrasada = false) {
     const fat = fatura(k, ym);
     const aberta = fat.filter((t) => !t.realizado);
-    const u = usado(k);
+    const u = usadoK(k);
     const pct = k.limite ? Math.min(100, Math.round((u * 100) / k.limite)) : 0;
     const venc = diaNoMes(ym, k.venc || 10);
     // Texto curto embaixo do nome; o mês só aparece quando a fatura não é a do mês aberto.
@@ -1017,13 +1038,13 @@ export function createFin(ctx) {
       <button type="button" class="fin-kl-main" data-action="fin-fatura" data-id="${esc(k.id)}" data-mes="${ym}" title="Abrir ${esc(k.nome)}">
         ${selo(k)}
         <span class="fin-kl-t"><strong>${esc(k.nome)}</strong><small>${sub}</small></span>
-        <span class="fin-kl-v">${brl(atrasada ? soma(aberta) : soma(fat))}</span>
+        <span class="fin-kl-v">${dinK(k, somaK(k, atrasada ? aberta : fat))}</span>
       </button>
       ${check}
       ${
         !atrasada && pref('finVerLimite', false) && k.limite
           ? `<div class="fin-kl-lim"><span class="bar${u > k.limite ? ' over' : ''}" role="img" aria-label="${pct}% do limite usado"><span style="width:${pct}%"></span></span>
-        <small class="muted">${brl(u)} de ${brl(k.limite)}</small></div>`
+        <small class="muted">${dinK(k, u)} de ${dinK(k, k.limite)}</small></div>`
           : ''
       }
     </li>`;
@@ -1543,56 +1564,100 @@ export function createFin(ctx) {
     </div>`;
   }
 
-  // Moedas em uso: a cotação de cada uma (o usuário digita; a conversão atualiza) e o botão de converter.
+  // Moedas: a cotação de cada uma (fica em Ajustes > Finanças) e o botão de converter. Sempre à vista.
   function moedasHTML() {
-    const usadas = MOEDAS.slice(1).filter((m) => F().contas.some((c) => c.moeda === m[0]));
-    if (!usadas.length) return '';
     return `<div class="fin-moedas">
-      <ul>${usadas.map((m) => `<li><span class="fin-moeda-s">${esc(m[2])}</span><span class="grow">1 ${esc(m[1].toLowerCase())} vale</span><strong>${temCambio(m[0]) ? brlReal(cambio(m[0])) : 'sem cotação'}</strong></li>`).join('')}</ul>
+      <ul>${MOEDAS.slice(1).map((m) => `<li><span class="fin-moeda-s">${esc(m[2])}</span><span class="grow">1 ${esc(m[1].toLowerCase())} vale</span><strong>${temCambio(m[0]) ? brlReal(cambio(m[0])) : 'sem cotação'}</strong></li>`).join('')}</ul>
       <div class="btn-row"><button type="button" class="btn primary sm" data-action="fin-converter">${icon('cambio')}Converter</button>
-        <button type="button" class="btn ghost sm" data-action="fin-cambio">${icon('edit')}Cotação</button></div>
+        <a href="#/ajustes" class="btn ghost sm" data-action="aj-aba" data-aba="fin">${icon('edit')}Cotação</a></div>
     </div>`;
   }
-  function openCambio() {
-    openModal(`<form class="modal-body fin-form" data-form="fin-cambio">
-      ${modalHead('Cotação das moedas')}
-      <p class="muted sm">Quanto vale, em reais, uma unidade de cada moeda. O saldo total e os gráficos usam este valor. Quando você converte dinheiro, a cotação da conversão fica guardada aqui.</p>
-      ${MOEDAS.slice(1)
-        .map(
-          (m) => `<label class="field"><span>1 ${esc(m[1].toLowerCase())} (${esc(m[2])}) em reais</span>
-        <input name="${m[0]}" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${temCambio(m[0]) ? esc(String(cambio(m[0])).replace('.', ',')) : ''}"></label>`,
-        )
-        .join('')}
-      ${modalFoot('', '')}
-    </form>`);
-  }
   // Grava a cotação no perfil (um campo só; o resto do perfil não muda).
-  function gravaCambio(novo) {
+  function gravaCambio(novo, extra = { finCambioEm: Date.now(), finCambioMao: true }) {
     const atual = S.profile.finCambio && typeof S.profile.finCambio === 'object' ? S.profile.finCambio : {};
     const fc = {};
     for (const m of MOEDAS.slice(1)) {
       const v = Number(novo[m[0]] ?? atual[m[0]]);
       if (v > 0 && v < 1e6) fc[m[0]] = Math.round(v * 10000) / 10000;
     }
-    S.profile.finCambio = fc;
-    persist(db.setProfile({ finCambio: fc }));
-  }
-  function saveCambio(form) {
-    const f = Object.fromEntries(new FormData(form));
-    const novo = {};
-    for (const m of MOEDAS.slice(1)) {
-      const txt = String(f[m[0]] || '').trim();
-      if (!txt) continue;
-      const v = Number(txt.replace(/\./g, '').replace(',', '.'));
-      if (!(v > 0 && v < 1e6)) return toast(`Cotação do ${m[1].toLowerCase()}: digite um valor, ex.: 5,40`);
-      novo[m[0]] = v;
-    }
-    gravaCambio(novo);
-    closeModal();
-    render();
-    toast('Cotação salva.');
+    Object.assign(S.profile, { finCambio: fc }, extra);
+    persist(db.setProfile({ finCambio: fc, ...extra }));
   }
 
+  // Cotação automática (pedido do usuário em 03-12-2026): todo dia, a partir das 8h, busca a cotação do dia.
+  // AwesomeAPI e, se falhar, Frankfurter (BCE). Só vai o nome das moedas: nenhum dado do usuário sai do app.
+  // Ele pode mudar à mão em Ajustes > Finanças; no dia seguinte, às 8h, volta a cotação do dia.
+  const COT_FONTES = [
+    ['https://economia.awesomeapi.com.br/json/last/USD-BRL,EUR-BRL,GBP-BRL', (j, m) => Number(j?.[m + 'BRL']?.bid)],
+    ['https://api.frankfurter.dev/v1/latest?base=BRL&symbols=USD,EUR,GBP', (j, m) => 1 / Number(j?.rates?.[m])],
+  ];
+  let cotBusca = null;
+  let cotFalhou = 0;
+  const cotAlvo = () => (new Date().getHours() >= 8 ? U.todayStr() : U.addDays(U.todayStr(), -1));
+  async function buscaCotacao() {
+    for (const [url, ler] of COT_FONTES) {
+      try {
+        const ac = new AbortController();
+        const tm = setTimeout(() => ac.abort(), 8000);
+        const r = await fetch(url, { signal: ac.signal, cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer' });
+        clearTimeout(tm);
+        if (!r.ok) continue;
+        const j = await r.json();
+        const v = {};
+        for (const m of MOEDAS.slice(1)) {
+          const x = ler(j, m[0]);
+          if (Number.isFinite(x) && x > 0 && x < 1e6) v[m[0]] = x;
+        }
+        if (Object.keys(v).length === MOEDAS.length - 1) return v;
+      } catch {
+        // tenta a próxima fonte
+      }
+    }
+    return null;
+  }
+  // Chamada a cada minuto pelo app e ao abrir Finanças: só busca uma vez por dia (depois das 8h).
+  function cotacaoDoDia(forcar = false) {
+    if (cotBusca) return cotBusca;
+    if (!S.profile || !navigator.onLine) return Promise.resolve(false);
+    const alvo = cotAlvo();
+    if (!forcar && (S.profile.finCambioAuto === false || (S.profile.finCambioDia || '') >= alvo || Date.now() - cotFalhou < 30 * 60_000)) return Promise.resolve(false);
+    cotBusca = buscaCotacao().then((v) => {
+      cotBusca = null;
+      if (!v) {
+        cotFalhou = Date.now();
+        return false;
+      }
+      gravaCambio(v, { finCambioDia: alvo, finCambioEm: Date.now(), finCambioMao: false });
+      // Redesenha a tela só se nada estiver aberto ou sendo digitado.
+      if (!document.querySelector('#modal[open]') && !document.activeElement?.matches?.('input, select, textarea')) render();
+      return true;
+    });
+    return cotBusca;
+  }
+  const cotQuando = () => {
+    const em = Number(S.profile?.finCambioEm) || 0;
+    if (!em) return 'Ainda sem cotação';
+    const d = new Date(em);
+    const z = (n) => String(n).padStart(2, '0');
+    return `${S.profile.finCambioMao ? 'Mudada por você' : 'Atualizada'} em ${z(d.getDate())}/${z(d.getMonth() + 1)} às ${z(d.getHours())}:${z(d.getMinutes())}`;
+  };
+  // Ajustes > Finanças: a cotação de cada moeda (vale para todas as contas nessa moeda e para o saldo total).
+  function cotacaoCard() {
+    const p = S.profile || {};
+    return `<section class="card set-fin set-cot">
+      <h2 class="card-title">${icon('cambio')}Cotação das moedas</h2>
+      <p class="hint">Quanto vale cada moeda em reais, para todas as contas.</p>
+      <div class="cot-lista">${MOEDAS.slice(1)
+        .map(
+          (m) => `<label class="cot-l"><span class="fin-moeda-s">${esc(m[2])}</span><span class="grow">1 ${esc(m[1].toLowerCase())}</span>
+          <span class="cot-in"><small>R$</small><input data-fin-cot="${m[0]}" inputmode="decimal" autocomplete="off" placeholder="0,00" maxlength="12" value="${temCambio(m[0]) ? esc(fmtCot(cambio(m[0]))) : ''}" aria-label="1 ${esc(m[1].toLowerCase())} em reais"></span></label>`,
+        )
+        .join('')}</div>
+      <label class="switch-row"><input type="checkbox" data-fin-cot-auto ${p.finCambioAuto !== false ? 'checked' : ''}><span class="switch" aria-hidden="true"></span>
+        <span>Atualizar sozinha<small class="muted">todo dia às 8h, pela cotação do dia</small></span></label>
+      <div class="cot-pe"><small class="muted" data-cot-quando>${esc(cotQuando())}</small><button type="button" class="btn ghost sm" data-action="fin-cot-agora">Atualizar agora</button></div>
+    </section>`;
+  }
   // Descrições: ganhos em cima (verde), gastos embaixo (vermelho).
   function descricoesHTML(grupoNome) {
     const ganho = (c) => c.grupo === 'entrada' || c.grupo === 'aporte';
@@ -2038,8 +2103,9 @@ export function createFin(ctx) {
     const pr = form.querySelector('[data-parcelas-row]');
     if (pr) pr.hidden = !!form.elements.assinatura?.checked;
     const n = pr?.hidden ? 1 : Number(form.elements.parcelas?.value) || 1;
-    const mo = !k && onde.value.startsWith('c:') ? moedaConta(onde.value.slice(2)) : null;
-    form.querySelector('[data-valor-label]').textContent = k && n > 1 ? 'Valor de cada parcela' : mo ? `Valor (${simbolo(mo)})` : 'Valor';
+    const mo = k ? moedaK(k) : onde.value.startsWith('c:') ? moedaConta(onde.value.slice(2)) : null;
+    const sm = mo ? ` (${simbolo(mo)})` : '';
+    form.querySelector('[data-valor-label]').textContent = k && n > 1 ? `Valor de cada parcela${sm}` : `Valor${sm}`;
     form.querySelector('[data-real-label]').textContent = k ? 'Fatura já paga' : tipo === 'entrada' ? 'Já recebi' : 'Já paguei';
     const ondeLbl = onde.closest('label').querySelector('span');
     ondeLbl.textContent = tipo === 'entrada' ? 'Entrou em' : 'Saiu de';
@@ -2269,11 +2335,8 @@ export function createFin(ctx) {
       <label class="field"><span>Nome</span><input name="nome" required maxlength="60" autocomplete="off" value="${esc(c.nome || '')}" placeholder="Ex.: Nubank, Dinheiro" autofocus></label>
       ${editing ? '' : `<label class="field"><span>Saldo de hoje <em>opcional</em></span><input name="saldo" inputmode="decimal" autocomplete="off" value="${esc(c.saldoDigitado || '')}" placeholder="0,00"><small class="hint">Entra como um lançamento “Saldo inicial”.</small></label>`}
       ${corField(c.cor || CORES[F().contas.length % CORES.length])}
-      <div class="row2">
-        <label class="field"><span>Moeda</span><select name="moeda" data-fin-moeda>${MOEDAS.map((m) => opt(m[0], `${m[1]} (${m[2]})`, c.moeda || 'BRL')).join('')}</select></label>
-        <label class="field" data-cot ${c.moeda ? '' : 'hidden'}><span>Cotação em reais</span><input name="cotacao" inputmode="decimal" autocomplete="off" placeholder="Ex.: 5,40" value="${c.moeda && temCambio(c.moeda) ? esc(String(cambio(c.moeda)).replace('.', ',')) : ''}"></label>
-      </div>
-      <p class="hint" data-cot ${c.moeda ? '' : 'hidden'}>Os valores desta conta ficam nessa moeda. No saldo total ela entra em reais, pela cotação.</p>
+      <label class="field"><span>Moeda</span><select name="moeda" data-fin-moeda>${MOEDAS.map((m) => opt(m[0], `${m[1]} (${m[2]})`, c.moeda || 'BRL')).join('')}</select></label>
+      <p class="hint" data-cot ${c.moeda ? '' : 'hidden'}>Os valores desta conta ficam nessa moeda. A cotação fica em Ajustes > Finanças.</p>
       <div class="row2">
         <label class="field"><span>Meta de saldo <em>opcional</em></span><input name="meta" inputmode="decimal" autocomplete="off" value="${valorInput(c.meta)}" placeholder="0,00"></label>
         <label class="field"><span>Até quando <em>opcional</em></span><input type="month" name="metaAte" value="${c.metaAte || ''}" placeholder="AAAA-MM"></label>
@@ -2291,11 +2354,8 @@ export function createFin(ctx) {
     const data = { nome: f.nome.trim(), cor: f.cor || CORES[0], arquivada: f.arquivada === 'on', meta: meta > 0 && meta <= 1e12 ? r2(meta) : null, metaAte: null, banco: bancoOk(f.banco), img: imgOk(f.img), moeda: moedaOk(f.moeda) };
     if (data.meta && mesOk(f.metaAte)) data.metaAte = f.metaAte;
     if (!data.nome) return;
-    if (data.moeda) {
-      const cot = Number(String(f.cotacao || '').trim().replace(/\./g, '').replace(',', '.'));
-      if (cot > 0 && cot < 1e6) gravaCambio({ [data.moeda]: cot });
-      else if (!temCambio(data.moeda)) return toast('Digite a cotação: quanto vale 1 unidade dessa moeda em reais.');
-    }
+    // Moeda sem cotação ainda: busca a do dia (dá para mudar em Ajustes > Finanças).
+    if (data.moeda && !temCambio(data.moeda)) cotacaoDoDia(true);
     const id = form.dataset.id;
     if (id) return salvaDoc('contas', id, data);
     const c = { id: U.newId(), ...data, ordem: F().contas.length };
@@ -2313,6 +2373,10 @@ export function createFin(ctx) {
     render();
   }
 
+  function kMoedaHint(contaId) {
+    const m = MOEDAS.find((x) => x[0] === moedaConta(contaId));
+    return `<p class="hint" data-k-moeda ${m ? '' : 'hidden'}>${m ? `Gastos e limite em ${esc(m[1].toLowerCase())} (${esc(m[2])}), a moeda da conta que paga.` : ''}</p>`;
+  }
   function openCartao(k) {
     const editing = !!k.id;
     openModal(`<form class="modal-body fin-form" data-form="fin-cartao" data-id="${k.id || ''}">
@@ -2321,8 +2385,9 @@ export function createFin(ctx) {
       <label class="field"><span>Nome</span><input name="nome" required maxlength="60" autocomplete="off" value="${esc(k.nome || '')}" placeholder="Ex.: Cartão Nubank" autofocus></label>
       <div class="row2">
         <label class="field"><span>Limite</span><input name="limite" inputmode="decimal" autocomplete="off" value="${valorInput(k.limite)}" placeholder="0,00"></label>
-        <label class="field"><span>A fatura sai de</span><select name="contaId">${F().contas.map((c) => opt(c.id, c.nome, k.contaId)).join('')}</select></label>
+        <label class="field"><span>A fatura sai de</span><select name="contaId" data-k-conta>${F().contas.map((c) => opt(c.id, c.moeda ? `${c.nome} (${simbolo(c.moeda)})` : c.nome, k.contaId)).join('')}</select></label>
       </div>
+      ${kMoedaHint(k.contaId || F().contas[0]?.id)}
       <div class="row2">
         <label class="field"><span>Fecha no dia</span><input type="number" name="fecha" min="1" max="31" inputmode="numeric" value="${Number(k.fecha) || 3}"></label>
         <label class="field"><span>Vence no dia</span><input type="number" name="venc" min="1" max="31" inputmode="numeric" value="${Number(k.venc) || 10}"></label>
@@ -2549,7 +2614,7 @@ export function createFin(ctx) {
   function faturaLista(k) {
     const todas = fatura(k, fatFiltro.ym || S.finMes);
     const fat = (fatFiltro.cat ? todas.filter((t) => catDaTx(t) === fatFiltro.cat) : todas).sort(ordemFatura());
-    return `${fatFiltro.cat ? `<p class="muted sm fin-kw-filtro">Nesta descrição: <strong>${brl(soma(fat))}</strong> de ${brl(soma(todas))}</p>` : ''}
+    return `${fatFiltro.cat ? `<p class="muted sm fin-kw-filtro">Nesta descrição: <strong>${dinK(k, somaK(k, fat))}</strong> de ${dinK(k, somaK(k, todas))}</p>` : ''}
       ${fat.length ? `<ul class="tx-list">${fat.map((t) => txRow(t, { data: false })).join('')}</ul>` : '<p class="muted sm fin-kw-vazio">Nenhuma compra nesta fatura.</p>'}`;
   }
   // Janela do cartão: em cima a fatura (valor, vencimento e limite), no meio os botões e embaixo as compras.
@@ -2564,7 +2629,7 @@ export function createFin(ctx) {
     const cats = [...por.entries()].sort((a, b) => b[1] - a[1]);
     const nomeCat = (c) => (c === '-' ? 'Sem descrição' : catFin(c)?.nome || 'Sem descrição');
     const aberta = todas.filter((t) => !t.realizado);
-    const u = usado(k);
+    const u = usadoK(k);
     const lim = k.limite || 0;
     const pct = lim ? Math.min(100, Math.round((u * 100) / lim)) : 0;
     const venc = diaNoMes(ym, k.venc || 10);
@@ -2580,12 +2645,12 @@ export function createFin(ctx) {
           <span>Fatura de ${esc(U.fmtMes(ym))}</span>
           <button type="button" class="icon-btn sm" data-action="fin-fatura" data-id="${id}" data-mes="${U.addMonths(ym, 1)}" aria-label="Próxima fatura">${icon('right')}</button>
         </div>
-        <p class="fin-kw-v">${brl(soma(todas))}</p>
+        <p class="fin-kw-v">${dinK(k, somaK(k, todas))}</p>
         <p class="fin-kw-e${atrasou ? ' neg' : paga ? ' pos' : ''}">${estado}</p>
         ${
           lim
             ? `<div class="bar${u > lim ? ' over' : ''}" role="img" aria-label="${pct}% do limite usado"><span style="width:${pct}%"></span></div>
-        <div class="fin-kw-lim"><span><small>Usado</small><strong>${brl(u)}</strong></span><span><small>Disponível</small><strong>${brl(r2(lim - u))}</strong></span><span><small>Limite</small><strong>${brl(lim)}</strong></span></div>`
+        <div class="fin-kw-lim"><span><small>Usado</small><strong>${dinK(k, u)}</strong></span><span><small>Disponível</small><strong>${dinK(k, r2(lim - u))}</strong></span><span><small>Limite</small><strong>${dinK(k, lim)}</strong></span></div>`
             : ''
         }
       </section>
@@ -2597,7 +2662,7 @@ export function createFin(ctx) {
       ${
         cats.length > 1
           ? `<label class="field"><span>Descrição</span><select data-fin-fat-cat="${k.id}"><option value="">Todas (${todas.length})</option>${cats
-              .map(([c, v]) => `<option value="${esc(c)}" ${c === fatFiltro.cat ? 'selected' : ''}>${esc(nomeCat(c))} · ${brl(v)}</option>`)
+              .map(([c, v]) => `<option value="${esc(c)}" ${c === fatFiltro.cat ? 'selected' : ''}>${esc(nomeCat(c))} · ${dinK(k, v)}</option>`)
               .join('')}</select></label>`
           : ''
       }
@@ -2986,10 +3051,44 @@ export function createFin(ctx) {
     'fin-converter': async () => {
       if (!(await pronto())) return;
       const cs = F().contas.filter((c) => !c.arquivada);
+      if (!cs.some((c) => c.moeda)) return toast('Para converter, crie uma conta em dólar, euro ou libra.');
       openTransf({ nome: 'Conversão', data: U.todayStr(), deId: cs.find((c) => !c.moeda)?.id, paraId: cs.find((c) => c.moeda)?.id });
     },
-    'fin-cambio': async () => {
-      if (await pronto()) openCambio();
+    // A cotação fica em Ajustes > Finanças.
+    'fin-cambio': () => {
+      S.ajAba = 'fin';
+      location.hash = '#/ajustes';
+    },
+    'fin-cot-agora': async () => {
+      if (!navigator.onLine) return toast('Sem internet agora.');
+      toast('Buscando a cotação…');
+      const ok = await cotacaoDoDia(true);
+      toast(ok ? 'Cotação atualizada.' : 'Não deu para buscar a cotação agora. Tente mais tarde.');
+    },
+    // Saldo total: escolher a moeda em que ele aparece.
+    'fin-moeda-total': async () => {
+      if (!(await pronto())) return;
+      const total = emReais(saldos());
+      const atual = moedaTotal() || 'BRL';
+      openModal(`<div class="modal-body fin-form">
+        ${modalHead('Mostrar o saldo em')}
+        <div class="fin-mt">${MOEDAS.map((m) => {
+          const ok = m[0] === 'BRL' || temCambio(m[0]);
+          const on = m[0] === atual;
+          return `<button type="button" class="fin-mt-b${on ? ' on' : ''}" data-action="fin-moeda-set" data-m="${m[0]}" aria-pressed="${on}" ${ok ? '' : 'disabled'}>
+            <span class="fin-moeda-s">${esc(m[2])}</span><span class="grow">${esc(m[1])}</span>
+            <strong>${!ok ? 'sem cotação' : m[0] === 'BRL' ? brl(total) : din(total / cambio(m[0]), m[0])}</strong></button>`;
+        }).join('')}</div>
+        <a href="#/ajustes" class="fin-mt-aj" data-action="aj-aba" data-aba="fin">${icon('edit')}Mudar a cotação</a>
+      </div>`);
+    },
+    'fin-moeda-set': ({ m }) => {
+      const v = m === 'BRL' ? 'BRL' : moedaOk(m);
+      if (!v) return;
+      S.profile.finMoedaTotal = v;
+      persist(db.setProfile({ finMoedaTotal: v }));
+      closeModal();
+      render();
     },
     // Escolheu o banco na grade: abre o formulário (o nome já vem do banco quando está vazio ou era o do banco anterior).
     'fin-banco-set': ({ id }) => {
@@ -3127,7 +3226,7 @@ export function createFin(ctx) {
       // Pago de dentro da janela do cartão: a janela volta depois da confirmação.
       const volta = document.querySelector('#modal[open] [data-fat-lista]') ? () => openFatura(k, ym) : () => {};
       const conta = contaById(k.contaId)?.nome || 'a conta';
-      if (!(await ask(`Pagar a fatura de ${mesCurto(ym)} do ${k.nome}? ${brlReal(soma(abertas))} saem de ${conta}.`, 'Pagar fatura', false))) return volta();
+      if (!(await ask(`Pagar a fatura de ${mesCurto(ym)} do ${k.nome}? ${dinReal(somaK(k, abertas), moedaK(k))} saem de ${conta}.`, 'Pagar fatura', false))) return volta();
       // O dinheiro sai da conta que paga o cartão hoje (a das compras pode ser uma antiga).
       const pagaCom = k.contaId && contaById(k.contaId) ? k.contaId : null;
       for (const t of abertas) Object.assign(t, { realizado: true }, pagaCom ? { contaId: pagaCom } : {});
@@ -3201,7 +3300,6 @@ export function createFin(ctx) {
   const FORMS = {
     'fin-tx': saveTx,
     'fin-transf': saveTransf,
-    'fin-cambio': saveCambio,
     'fin-conta': saveConta,
     'fin-cartao': saveCartao,
     'fin-cat'(form) {
@@ -3276,7 +3374,39 @@ export function createFin(ctx) {
     if (el.matches('[data-fin-moeda]')) {
       const m = moedaOk(el.value);
       el.form.querySelectorAll('[data-cot]').forEach((x) => (x.hidden = !m));
-      el.form.elements.cotacao.value = m && temCambio(m) ? String(cambio(m)).replace('.', ',') : '';
+      return true;
+    }
+    // Cartão: trocou a conta que paga, o aviso da moeda acompanha.
+    if (el.matches('[data-k-conta]')) {
+      const h = el.form.querySelector('[data-k-moeda]');
+      if (h) h.outerHTML = kMoedaHint(el.value);
+      return true;
+    }
+    // Ajustes > Finanças: cotação digitada à mão.
+    if (el.matches('[data-fin-cot]')) {
+      const m = moedaOk(el.dataset.finCot);
+      if (!m) return true;
+      const v = cotDe(el.value);
+      if (!el.value.trim()) {
+        el.value = temCambio(m) ? fmtCot(cambio(m)) : '';
+        return true;
+      }
+      if (!(v > 0 && v < 1e6)) {
+        el.value = temCambio(m) ? fmtCot(cambio(m)) : '';
+        toast('Digite um valor, ex.: 5,40');
+        return true;
+      }
+      gravaCambio({ [m]: v });
+      el.value = fmtCot(cambio(m));
+      const q = document.querySelector('[data-cot-quando]');
+      if (q) q.textContent = cotQuando();
+      toast('Cotação salva.');
+      return true;
+    }
+    if (el.matches('[data-fin-cot-auto]')) {
+      S.profile.finCambioAuto = el.checked;
+      persist(db.setProfile({ finCambioAuto: el.checked }));
+      if (el.checked) cotacaoDoDia();
       return true;
     }
     // Tocou no selo dentro do formulário e escolheu uma imagem: troca só o campo do banco, sem perder o que já foi digitado.
@@ -3327,5 +3457,5 @@ export function createFin(ctx) {
     return false;
   }
 
-  return { view, depois: arrumar, ACTIONS, FORMS, onChange, onInput, importar, backup, reset: () => ((S.fin = null), (carregando = null)) };
+  return { view, depois: arrumar, ACTIONS, FORMS, onChange, onInput, importar, backup, cotacaoCard, cotacaoDoDia, reset: () => ((S.fin = null), (carregando = null)) };
 }

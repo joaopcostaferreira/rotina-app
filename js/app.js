@@ -57,6 +57,11 @@ const DEFAULT_PROFILE = {
   finVerGraf: true, // gráfico de gastos e ganhos
   finVerBalanco: true, // balanço do ano
   finCambio: {}, // cotação das moedas das contas, em reais (ex.: { USD: 5.4 })
+  finCambioAuto: true, // busca a cotação do dia sozinha, às 8h
+  finCambioDia: '', // dia da última busca automática
+  finCambioEm: 0, // quando a cotação mudou pela última vez (ms)
+  finCambioMao: false, // a última mudança foi à mão
+  finMoedaTotal: 'BRL', // moeda em que o saldo total aparece
 };
 const PALETA = ['#6366f1', '#8b5cf6', '#ec4899', '#ef4444', '#f97316', '#eab308', '#22c55e', '#14b8a6', '#0ea5e9', '#64748b'];
 const DURACOES = [15, 30, 45, 60, 90, 120, 180, 240];
@@ -1973,7 +1978,7 @@ function viewAjustes() {
     </section>
 
 `,
-    fin: () => finVerCard(),
+    fin: () => FIN.cotacaoCard() + finVerCard(),
     avisos: () => notifCard(),
     dados: () => `
     ${importCard()}
@@ -5590,7 +5595,9 @@ const ACTIONS = {
   'new-client': () => openClientForm({}),
   'aj-aba': ({ aba }) => {
     S.ajAba = AJ_ABAS.some(([k]) => k === aba) ? aba : 'geral';
+    // Link de outra tela (cotação, aviso, banner): o clique não segue o href, então vai para os Ajustes aqui.
     if (currentRoute() === 'ajustes') render();
+    else location.hash = '#/ajustes';
   },
   'cli-aba': ({ aba }) => {
     S.cliAba = ['ativos', 'fin', 'off'].includes(aba) ? aba : 'ativos';
@@ -5909,6 +5916,8 @@ setInterval(() => {
     if (S.date === S.lastToday) S.date = t;
     S.lastToday = t;
   }
+  // Cotação das moedas: uma vez por dia, a partir das 8h.
+  if (S.user && S.ready && !document.hidden) FIN.cotacaoDoDia();
   const typing = document.activeElement?.closest?.('#view') && document.activeElement.matches('input, select, textarea');
   if (S.user && S.ready && !modal.open && !document.hidden && !typing && (S.diaPop || ['painel', 'calendario', 'relatorios'].includes(currentRoute()))) {
     render();
