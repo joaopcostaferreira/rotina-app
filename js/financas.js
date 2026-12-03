@@ -22,7 +22,7 @@ const GRUPOS = [
   ['aporte', 'Aporte'],
 ];
 const CORES = ['#8b5cf6', '#0ea5e9', '#14b8a6', '#22c55e', '#eab308', '#f97316', '#ef4444', '#ec4899', '#06b6d4', '#64748b'];
-// Bancos: selo com o logotipo (icons/bancos/<id>.webp). Sem logotipo no acervo, o selo é desenhado com a cor e a sigla.
+// Bancos: selo com o ícone atual do app do banco (icons/bancos/<id>.webp, fundo na cor da marca). Sem ícone, o selo é desenhado com a cor e a sigla.
 // [id, nome, sigla, cor de fundo, cor da sigla, como reconhecer pelo nome da conta (minúsculo, sem acento), grupo]
 // Grupos: br (Brasil), int (outros países) e geral. Banco novo de um país: acrescentar aqui com o grupo dele.
 const BANCOS = [
@@ -43,7 +43,7 @@ const BANCOS = [
   ['original', 'Original', 'Or', '#3aaa35', '#ffffff', /\boriginal\b/, 'br'],
   ['safra', 'Safra', 'Sa', '#1c2a4d', '#e3c16f', /safra/, 'br'],
   ['btg', 'BTG Pactual', 'BTG', '#0b2a5b', '#ffffff', /\bbtg\b/, 'br'],
-  ['xp', 'XP', 'XP', '#1a1a1a', '#ffd100', /\bxp\b/, 'br'],
+  ['xp', 'XP', 'XP', '#000000', '#ffffff', /\bxp\b/, 'br'],
   ['rico', 'Rico', 'rico', '#ff5500', '#ffffff', /\brico\b/, 'br'],
   ['sicoob', 'Sicoob', 'Sc', '#003641', '#c9d200', /sicoob/, 'br'],
   ['sicredi', 'Sicredi', 'Si', '#3fa110', '#ffffff', /sicredi/, 'br'],
@@ -92,7 +92,7 @@ const BK_GRUPOS = [
 ];
 // Quem tem logotipo em icons/bancos (os outros continuam com o selo desenhado).
 const LOGOS = new Set(
-  'nubank itau bradesco bb caixa santander inter c6 picpay mercadopago mpcofrinho pagbank neon original safra btg xp sicoob sicredi banrisul pan bmg recargapay stone infinitepay cora bv brb daycoval bs2 bnb unicred cresol ailos asaas efi mercantil wise paypal revolut n26 payoneer monzo chase bofa binance stripe'.split(' '),
+  'nubank itau bradesco bb caixa santander inter c6 picpay mercadopago mpcofrinho pagbank neon next original safra btg rico sicoob sicredi banrisul pan bmg recargapay stone infinitepay cora bv brb daycoval bs2 bnb unicred cresol ailos digio 99pay asaas efi mercantil wise paypal nomad revolut n26 payoneer monzo chase bofa binance stripe'.split(' '),
 );
 // Moedas de conta: o saldo aparece na moeda da conta; os totais do app continuam em reais, pela cotação do perfil.
 const MOEDAS = [
@@ -567,7 +567,7 @@ export function createFin(ctx) {
     const linhaConta = (c) => `<li><button type="button" data-action="fin-edit-conta" data-id="${esc(c.id)}">
       ${selo(c)}<span class="grow">${esc(c.nome)}</span>
       <strong class="${sal[c.id] < 0 ? 'neg' : ''}">${din(sal[c.id], c.moeda)}${c.moeda ? `<small>≈ ${brl(sal[c.id] * cambio(c.moeda))}</small>` : ''}</strong></button></li>`;
-    // Contas: fica na coluna da esquerda e estica até o fim dela, para a tela não ficar com um buraco no computador.
+    // Contas: sempre na coluna da esquerda (Vencimentos e Metas, sempre na direita). Nada troca de lado no computador.
     const contasBox =
       pref('finVerContas', true) && contas.length
         ? `<section class="card fin-contasbox">
@@ -597,7 +597,6 @@ export function createFin(ctx) {
             <span class="fin-pill-t"><small>${devem.length ? `A receber (${devem.length})` : 'Emprestado'}</small><strong>${devem.length ? brl(aReceber) : 'Ninguém deve'}</strong></span></button>
         </div>
         ${cartoesHTML()}
-        ${vencHTML()}
         ${contasBox}
       </div>
 
@@ -613,6 +612,7 @@ export function createFin(ctx) {
               : ''
           }
         </section>
+        ${vencHTML()}
         ${metasHTML(sal)}
       </div>
 
@@ -621,9 +621,9 @@ export function createFin(ctx) {
   }
 
   // ---------- Metas: quanto falta para uma conta chegar ao valor escolhido ----------
-  // Computador: equilibra as duas colunas do Resumo, para não sobrar um vão embaixo de uma delas.
-  // Vencimentos, contas e metas vão para o lado que deixa as colunas com a altura mais parecida;
-  // o último bloco da coluna mais curta estica o pouco que faltar. No celular a ordem é fixa (CSS).
+  // Computador: as duas colunas do Resumo terminam na mesma altura, sem trocar nada de lugar
+  // (Contas fica sempre na esquerda e Metas sempre na direita). O último bloco da coluna mais curta
+  // estica o que faltar; no celular a ordem é fixa (CSS).
   const LARGO = window.matchMedia('(min-width: 900px)');
   function arrumar(raiz = document) {
     const g = raiz.querySelector('.fin-r');
@@ -632,26 +632,13 @@ export function createFin(ctx) {
     if (!esq || !dir) return;
     g.classList.remove('fin-eq');
     g.querySelectorAll('.fin-estica').forEach((x) => x.classList.remove('fin-estica', 'fin-folga'));
-    const mov = ['.fin-venc', '.fin-contasbox', '.fin-metas'].map((s) => g.querySelector(`:scope > .fin-col > ${s}`)).filter(Boolean);
-    if (!LARGO.matches || !mov.length) return;
-    const gap = parseFloat(getComputedStyle(esq).rowGap) || 0;
-    const hs = mov.map((x) => x.offsetHeight + gap);
-    mov.forEach((x) => x.remove());
-    const hEsq = esq.offsetHeight;
-    const hDir = dir.offsetHeight;
-    let melhor = null;
-    for (let m = 0; m < 1 << mov.length; m++) {
-      let a = hEsq;
-      let b = hDir;
-      hs.forEach((h, i) => ((m >> i) & 1 ? (b += h) : (a += h)));
-      const d = Math.abs(a - b);
-      if (!melhor || d < melhor.d - 0.5) melhor = { d, m, a, b };
-    }
-    mov.forEach((x, i) => ((melhor.m >> i) & 1 ? dir : esq).append(x));
+    if (!LARGO.matches) return;
+    const falta = esq.offsetHeight - dir.offsetHeight;
+    const alvo = (falta > 0 ? dir : esq).lastElementChild;
+    if (!alvo || Math.abs(falta) < 1) return;
+    alvo.classList.add('fin-estica');
     // Quando falta muito (160 px ou mais), o bloco esticado ganha o desenho alto (fin-folga), para não ficar um vazio dentro dele.
-    const alvo = (melhor.a <= melhor.b ? esq : dir).lastElementChild;
-    alvo?.classList.add('fin-estica');
-    if (melhor.d >= 160) alvo?.classList.add('fin-folga');
+    if (Math.abs(falta) >= 160) alvo.classList.add('fin-folga');
     g.classList.add('fin-eq');
   }
   LARGO.addEventListener('change', () => arrumar());
@@ -1138,6 +1125,8 @@ export function createFin(ctx) {
     // Números da tabela: sem "R$" (o rodapé avisa), para caberem no celular.
     const n0 = (v) => (S.finOculto ? '••••' : `${v < -0.5 ? '−' : ''}${Math.round(Math.abs(v)).toLocaleString('pt-BR')}`);
     const res0 = (v) => (S.finOculto ? '••••' : `${v > 0.5 ? '+' : ''}${n0(v)}`);
+    // Na tabela, a saída leva o sinal de menos (e a entrada o de mais), para não confundir as colunas.
+    const sai0 = (v) => (S.finOculto ? '••••' : v > 0.5 ? `−${n0(v)}` : v < -0.5 ? `+${n0(-v)}` : '0');
     const h = (v) => (v / max).toFixed(3);
     const cls = (l) => `${l.ym === S.finMes ? ' on' : ''}${l.ym > mesHoje ? ' futuro' : ''}`;
     const nome = (l) => MESES[Number(l.ym.slice(5)) - 1];
@@ -1149,9 +1138,9 @@ export function createFin(ctx) {
       <header class="fin-sec-head"><h2 class="card-title">${icon('relatorios')}Balanço do ano</h2>
         <div class="bg-ano" role="group" aria-label="Ano do balanço">${seta(-1, 'left')}<strong>${ano}</strong>${seta(1, 'right')}</div></header>
       <div class="bg-kpis">
-        <span class="in"><small>Entrou no ano</small><strong>${brlCurto(totE)}</strong></span>
-        <span class="out"><small>Saiu no ano</small><strong>${brlCurto(totS)}</strong></span>
-        <span class="${totR < 0 ? 'neg' : 'pos'}"><small>${totR < 0 ? 'Faltou no ano' : 'Sobrou no ano'}</small><strong>${brlCurto(Math.abs(totR))}</strong></span>
+        <span class="in"><small><em>Entrou<i class="bg-na"> no ano</i></em></small><strong>${brlCurto(totE)}</strong></span>
+        <span class="out"><small><em>Saiu<i class="bg-na"> no ano</i></em></small><strong>${brlCurto(totS)}</strong></span>
+        <span class="${totR < 0 ? 'neg' : 'pos'}"><small><em>${totR < 0 ? 'Faltou' : 'Sobrou'}<i class="bg-na"> no ano</i></em></small><strong>${brlCurto(Math.abs(totR))}</strong></span>
       </div>
       <div class="bg" role="group" aria-label="Entradas e saídas de cada mês de ${ano}">
         ${linhas
@@ -1164,15 +1153,15 @@ export function createFin(ctx) {
       </div>
       <p class="bm-leg bg-leg"><i class="in"></i>Entradas<i class="out"></i>Saídas</p>
       <div class="bt" role="table" aria-label="Balanço de ${ano}, mês a mês">
-        <div class="bt-row bt-head" role="row"><span>Mês</span><span>Entradas</span><span>Saídas</span><span>Resultado</span><span>Saldo no fim</span></div>
+        <div class="bt-row bt-head" role="row"><span>Mês</span><span class="bt-e">Entradas</span><span class="bt-s">Saídas</span><span class="bt-r">Resultado</span><span class="bt-f">Saldo<i class="bt-nf">&nbsp;no fim</i></span></div>
         ${visiveis
           .map(
             (l) => `<button type="button" role="row" class="bt-row${cls(l)}" data-action="fin-ir-mes" data-mes="${l.ym}" title="Abrir ${esc(U.fmtMes(l.ym))}">
-            <span class="bt-mes">${nome(l)}</span><span>${n0(l.e)}</span><span>${n0(l.s)}</span>
-            <strong class="${l.r < 0 ? 'neg' : 'pos'}">${res0(l.r)}</strong><strong class="${l.fim < 0 ? 'neg' : ''}">${n0(l.fim)}</strong></button>`,
+            <span class="bt-mes">${nome(l)}</span><span class="bt-e">${res0(l.e)}</span><span class="bt-s">${sai0(l.s)}</span>
+            <strong class="bt-r ${l.r < 0 ? 'neg' : 'pos'}">${res0(l.r)}</strong><strong class="bt-f${l.fim < 0 ? ' neg' : ''}">${n0(l.fim)}</strong></button>`,
           )
           .join('')}
-        <div class="bt-row bt-tot" role="row"><span class="bt-mes">Ano</span><span>${n0(totE)}</span><span>${n0(totS)}</span><strong class="${totR < 0 ? 'neg' : 'pos'}">${res0(totR)}</strong><strong></strong></div>
+        <div class="bt-row bt-tot" role="row"><span class="bt-mes">Ano</span><span class="bt-e">${res0(totE)}</span><span class="bt-s">${sai0(totS)}</span><strong class="bt-r ${totR < 0 ? 'neg' : 'pos'}">${res0(totR)}</strong><strong class="bt-f"></strong></div>
       </div>
       <p class="muted sm bm-nota">Valores em reais. <b>Resultado</b> é o que entrou menos o que saiu no mês. <b>Saldo no fim</b> é quanto havia (ou vai haver) nas contas no último dia do mês; os meses que ainda não chegaram contam o que já está lançado.</p>
     </section>`;
@@ -2228,8 +2217,6 @@ export function createFin(ctx) {
   function openBancos(tipo, dados) {
     bancoPick = { tipo, dados };
     const op = (id, nome, s) => `<button type="button" class="bk-op" data-action="fin-banco-set" data-id="${id}">${s}<span>${esc(nome)}</span></button>`;
-    const meu = `<label class="bk-op bk-up" title="Usar uma imagem sua: o logotipo do banco ou a foto do cartão"><input type="file" accept="image/png,image/jpeg,image/webp" data-fin-banco-img hidden>
-      <span class="bk lg bk-outro" aria-hidden="true">${icon('imagem')}</span><span>Sua imagem</span></label>`;
     const outro = op('outro', 'Outro', `<span class="bk lg bk-outro" aria-hidden="true">${icon('plus')}</span>`);
     openModal(`<div class="modal-body fin-form fin-bancos">
       ${modalHead(tipo === 'cartao' ? 'De qual banco é o cartão?' : 'Qual é o banco?')}
@@ -2237,7 +2224,7 @@ export function createFin(ctx) {
       <div class="bk-lista">${BK_GRUPOS.map(
         ([g, tit]) => `<section class="bk-sec"><h3>${tit}</h3><div class="bk-grade">${BANCOS.filter((b) => b[6] === g)
           .map((b) => op(b[0], b[1], selo({ banco: b[0] }, 'lg')))
-          .join('')}${g === 'geral' ? meu + outro : ''}</div></section>`,
+          .join('')}${g === 'geral' ? outro : ''}</div></section>`,
       ).join('')}</div>
     </div>`);
   }
@@ -2264,11 +2251,13 @@ export function createFin(ctx) {
     toast('Não deu para usar essa imagem.');
     return null;
   }
+  // Banco no formulário: tocar no selo troca a imagem (a do usuário vale mais que o logotipo); "Trocar" volta para a grade.
   const bancoCampo = (x, tipo) => {
     const b = bancoDe(x);
     const foto = imgOk(x.img);
     return `<div class="bk-campo"><input type="hidden" name="banco" value="${esc(x.banco || '')}"><input type="hidden" name="img" value="${foto || ''}">
-      ${selo(x, 'lg')}<span class="grow"><small class="muted">Banco</small><strong>${esc(foto ? 'Sua imagem' : b ? b[1] : x.banco === 'outro' ? 'Outro' : 'Não escolhido')}</strong></span>
+      <label class="bk-foto" title="Trocar a imagem (o logotipo ou a foto do cartão)"><input type="file" accept="image/png,image/jpeg,image/webp" data-fin-banco-img aria-label="Trocar a imagem" hidden>${selo(x, 'lg')}<i aria-hidden="true">${icon('camera')}</i></label>
+      <span class="grow"><small class="muted">${b || foto ? 'Banco' : 'Toque na imagem para pôr a sua'}</small><strong>${esc(b ? b[1] : foto ? 'Sua imagem' : x.banco === 'outro' ? 'Outro' : 'Não escolhido')}</strong></span>
       <button type="button" class="btn ghost sm" data-action="fin-banco-trocar" data-tipo="${tipo}">${b || x.banco ? 'Trocar' : 'Escolher'}</button></div>`;
   };
 
@@ -3290,13 +3279,15 @@ export function createFin(ctx) {
       el.form.elements.cotacao.value = m && temCambio(m) ? String(cambio(m)).replace('.', ',') : '';
       return true;
     }
+    // Tocou no selo dentro do formulário e escolheu uma imagem: troca só o campo do banco, sem perder o que já foi digitado.
     if (el.matches('[data-fin-banco-img]')) {
+      const campo = el.closest('.bk-campo');
+      const form = el.closest('form');
       fotoDoArquivo(el.files?.[0]).then((url) => {
-        if (!url) return;
-        const p = bancoPick;
-        bancoPick = null;
-        if (!p) return closeModal();
-        (p.tipo === 'cartao' ? openCartao : openConta)({ ...p.dados, banco: 'outro', img: url });
+        if (!url || !form || !campo?.isConnected) return;
+        const e = form.elements;
+        const tipo = campo.querySelector('[data-action="fin-banco-trocar"]')?.dataset.tipo === 'cartao' ? 'cartao' : 'conta';
+        campo.outerHTML = bancoCampo({ banco: bancoOk(e.banco?.value) || 'outro', img: url, nome: e.nome?.value || '', cor: e.cor?.value }, tipo);
       });
       return true;
     }

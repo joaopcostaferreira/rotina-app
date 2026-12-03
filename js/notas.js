@@ -43,6 +43,8 @@ export function createNotas(ctx) {
 
   const palavras = (s) => (s.trim() ? s.trim().split(/\s+/).length : 0);
   const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
+  // Grupos marcados no modo "Selecionar" (as anotações marcadas ficam em S.notaSel).
+  const gSel = () => (S.grupoSel ||= new Set());
   const notas = () => Object.values(S.journal || {});
   const temAlgo = (e) => !!((e.titulo || '').trim() || (e.texto || '').trim() || e.anexos?.length);
   // A data vem do banco: confere o formato antes de usar (uma data torta derrubaria a tela).
@@ -497,15 +499,19 @@ export function createNotas(ctx) {
   }
   const listaHTML = (lista, opt) => lista.map((e) => itemHTML(e, opt)).join('');
 
-  function barraHTML(rotulo, temLista) {
+  // Barra de cima da lista: "Selecionar" fica sempre ali. No modo de seleção ela vira Mover (só anotações), Excluir e Cancelar.
+  function barraHTML(rotulo, tem) {
     if (S.notaSel) {
       const n = S.notaSel.size;
-      return `<div class="journal-barra sel"><strong>${plural(n, 'selecionada', 'selecionadas')}</strong><span class="grow"></span>
-        <button type="button" class="btn primary sm" data-action="nota-mover" ${n ? '' : 'disabled'}>${icon('pasta')}Mover<span class="so-largo"> para grupo</span></button>
-        <button type="button" class="btn ghost sm" data-action="nota-sel">Cancelar</button></div>`;
+      const g = gSel().size;
+      const txt = g && n ? plural(n + g, 'selecionado', 'selecionados') : g ? plural(g, 'grupo', 'grupos') : plural(n, 'selecionada', 'selecionadas');
+      return `<div class="journal-barra sel"><strong>${txt}</strong><span class="grow"></span>
+        ${n && !g ? `<button type="button" class="btn primary sm" data-action="nota-mover">${icon('pasta')}Mover<span class="so-largo"> para grupo</span></button>` : ''}
+        <button type="button" class="btn danger sm" data-action="nota-sel-del" ${n || g ? '' : 'disabled'}>${icon('trash')}Excluir</button>
+        <button type="button" class="btn ghost sm" data-action="nota-sel" aria-label="Cancelar a seleção">${icon('x')}<span class="so-largo">Cancelar</span></button></div>`;
     }
     return `<div class="journal-barra"><p class="muted sm journal-conta">${rotulo}</p><span class="grow"></span>
-      ${temLista ? `<button type="button" class="btn ghost sm" data-action="nota-sel">${icon('marcar')}Selecionar</button>` : ''}</div>`;
+      ${tem ? `<button type="button" class="btn ghost sm" data-action="nota-sel">${icon('marcar')}Selecionar</button>` : ''}</div>`;
   }
 
   // Miolo da lista (grupos, contagem e anotações). É o que a busca redesenha.
@@ -535,20 +541,23 @@ export function createNotas(ctx) {
     const soltas = ordena(todas.filter((e) => !grupoIdDe(e)));
     const emUso = usado();
     return `
+      ${barraHTML(`${plural(todas.length, 'anotação', 'anotações')}${gs.length ? ` · ${plural(gs.length, 'grupo', 'grupos')}` : ''}`, todas.length > 0 || gs.length > 0)}
       ${gs.length ? `<h2 class="journal-sec">${icon('pasta')}Grupos</h2>` : ''}
       <ul class="grupos" aria-label="Grupos">
         ${gs
           .map((x) => {
             const n = todas.filter((e) => grupoIdDe(e) === x.id).length;
             const criado = Number(x.criadoEm) > 0 ? dataTxt(x.criadoEm) : '';
-            return `<li><button type="button" class="grupo" style="--c:${corGrupo(x.nome)}" data-action="grupo-open" data-id="${esc(x.id)}" data-drop-grupo="${esc(x.id)}"${criado ? ` title="Criado em ${esc(criado)}"` : ''}>
+            const marc = !!S.notaSel && gSel().has(x.id);
+            return `<li><button type="button" class="grupo${marc ? ' sel' : ''}" style="--c:${corGrupo(x.nome)}" data-id="${esc(x.id)}" ${S.notaSel ? `data-action="grupo-marca" aria-pressed="${marc}"` : `data-action="grupo-open" data-drop-grupo="${esc(x.id)}"`}${criado ? ` title="Criado em ${esc(criado)}"` : ''}>
+              ${S.notaSel ? `<span class="journal-check" aria-hidden="true">${marc ? icon('check') : ''}</span>` : ''}
               <span class="grupo-ic">${icon('pasta')}</span>
               <span class="grupo-nome">${esc(x.nome)}</span>
               <span class="grupo-info">${n ? plural(n, 'anotação', 'anotações') : 'Vazio'}</span></button></li>`;
           })
           .join('')}
       </ul>
-      ${barraHTML(gs.length ? `${plural(soltas.length, 'anotação', 'anotações')} fora de grupos` : plural(soltas.length, 'anotação', 'anotações'), soltas.length > 0)}
+      ${gs.length && soltas.length ? `<h2 class="journal-sec">${icon('diario')}Fora de grupos</h2>` : ''}
       ${soltas.length
         ? `<ul class="journal-list" id="journal-list">${listaHTML(soltas)}</ul>`
         : `<p class="muted sm journal-vazio">${todas.length ? 'Todas as anotações estão em grupos.' : 'Suas anotações aparecem aqui. Toque em “Nova” para criar a primeira. Dá para anexar documentos e fotos em cada uma.'}</p>`}
@@ -566,7 +575,8 @@ export function createNotas(ctx) {
       ? `<header class="page-head"><div class="daynav">
           <button type="button" class="icon-btn" data-action="grupo-sair" aria-label="Voltar para as anotações" title="Todas as anotações">${icon('left')}</button>
           <div class="daynav-title"><span class="eyebrow">Anotações · Grupo</span><h1>${esc(g.nome)}</h1></div>
-          <button type="button" class="icon-btn" data-action="grupo-edit" data-id="${esc(g.id)}" aria-label="Renomear ou excluir o grupo" title="Renomear ou excluir o grupo">${icon('edit')}</button>
+          <button type="button" class="icon-btn" data-action="grupo-edit" data-id="${esc(g.id)}" aria-label="Renomear o grupo" title="Renomear o grupo">${icon('edit')}</button>
+          <button type="button" class="icon-btn" data-action="grupo-del" data-id="${esc(g.id)}" aria-label="Excluir o grupo" title="Excluir o grupo">${icon('trash')}</button>
         </div><div class="head-btns">${novaBtn}</div></header>`
       : `<header class="page-head journal-head">
           <div><p class="eyebrow">Notas e documentos · ${agora()}</p><h1>Anotações</h1></div>
@@ -706,6 +716,59 @@ export function createNotas(ctx) {
     render();
   }
 
+  // Excluir o que está marcado: as anotações (com os arquivos delas) e os grupos (as anotações de dentro voltam a ficar soltas).
+  async function excluirSel() {
+    const ns = [...(S.notaSel || [])].map((id) => S.journal?.[id]).filter(Boolean);
+    const gs = [...gSel()].map(grupoDe).filter(Boolean);
+    if (!ns.length && !gs.length) return;
+    flushSaves();
+    const idsN = new Set(ns.map((e) => e.id));
+    const idsG = new Set(gs.map((g) => g.id));
+    const arqs = ns.reduce((t, e) => t + anexosDe(e).length, 0);
+    const ficam = notas().filter((e) => idsG.has(e.grupoId) && !idsN.has(e.id)).length;
+    const oque = [ns.length ? `${plural(ns.length, 'anotação', 'anotações')}${arqs ? ` (com ${plural(arqs, 'arquivo', 'arquivos')})` : ''}` : '', gs.length ? plural(gs.length, 'grupo', 'grupos') : '']
+      .filter(Boolean)
+      .join(' e ');
+    const aviso = ficam ? ` ${ficam === 1 ? 'A anotação de dentro não é apagada: volta a ficar solta.' : `As ${ficam} anotações de dentro não são apagadas: voltam a ficar soltas.`}` : '';
+    if (!(await ask(`Excluir ${oque}?${aviso}${ns.length ? ' Não dá para desfazer.' : ''}`))) return;
+    const ops = [];
+    let feitas = 0;
+    let erro = null;
+    for (const e of ns) {
+      subindoEm(e.id).forEach((u) => u.ctrl.abort());
+      try {
+        for (const a of anexosDe(e)) await files.remove(a.id, a.partes); // primeiro os arquivos: se falhar, a anotação continua inteira
+      } catch (err) {
+        erro = err;
+        break;
+      }
+      if (!e.nova) ops.push({ type: 'delete', col: 'journal', id: e.id });
+      if (S.notaId === e.id) {
+        S.notaId = null;
+        soltaAberto();
+      }
+      delete S.journal[e.id];
+      feitas++;
+    }
+    if (!erro) {
+      for (const g of gs) {
+        ops.push({ type: 'delete', col: 'journalGroups', id: g.id });
+        for (const e of notas().filter((x) => x.grupoId === g.id)) {
+          e.grupoId = null;
+          if (!e.nova) ops.push({ type: 'merge', col: 'journal', id: e.id, data: { grupoId: null } });
+        }
+      }
+      S.grupos = S.grupos.filter((x) => !idsG.has(x.id));
+      if (idsG.has(S.notaGrupo)) S.notaGrupo = null;
+    }
+    persist(db.batch(ops));
+    S.notaSel = null;
+    S.grupoSel = new Set();
+    render();
+    if (erro) return toast(`Não deu para excluir tudo. ${erroArq(erro)}`, 6000);
+    toast(`Excluído: ${[feitas ? plural(feitas, 'anotação', 'anotações') : '', gs.length ? plural(gs.length, 'grupo', 'grupos') : ''].filter(Boolean).join(' e ')}.`);
+  }
+
   function openMover() {
     const ids = [...(S.notaSel || [])];
     if (!ids.length) return;
@@ -780,8 +843,18 @@ export function createNotas(ctx) {
     },
     'nota-sel': () => {
       S.notaSel = S.notaSel ? null : new Set();
+      S.grupoSel = new Set();
       $('#notas-corpo').innerHTML = corpoHTML();
     },
+    'grupo-marca': ({ id }) => {
+      if (!S.notaSel || !grupoDe(id)) return;
+      if (gSel().has(id)) gSel().delete(id);
+      else gSel().add(id);
+      const y = window.scrollY;
+      $('#notas-corpo').innerHTML = corpoHTML();
+      window.scrollTo(0, y);
+    },
+    'nota-sel-del': () => excluirSel(),
     'nota-marca': ({ id }) => {
       if (!S.notaSel) return;
       if (S.notaSel.has(id)) S.notaSel.delete(id);

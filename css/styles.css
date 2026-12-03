@@ -6907,3 +6907,77 @@ button.bt-row:hover { background: var(--surface-2); }
   .bt-row { grid-template-columns: 26px 1fr 0.95fr 1.05fr 1.25fr; gap: 3px; padding: 9px 6px; font-size: 11.5px; }
   .bt-head { font-size: 9.5px; letter-spacing: -0.02em; }
 }
+
+/* v52: balanço do ano com as colunas separadas. Entradas (verde, com +) e saídas (vermelho, com −) têm faixa de cor;
+   o resultado fica em destaque e o saldo no fim em branco. */
+.bt-row { gap: 0; padding: 0; align-items: stretch; }
+.bt-row > * { display: flex; align-items: center; justify-content: flex-end; min-width: 0; padding: 10px 12px; overflow: hidden; }
+.bt-row > :first-child { justify-content: flex-start; padding-left: 14px; }
+.bt-row > * + * { border-left: 1px solid var(--border); }
+.bt-e { background: color-mix(in srgb, var(--pos) 9%, transparent); color: var(--pos); font-weight: 650; }
+.bt-s { background: color-mix(in srgb, var(--neg) 9%, transparent); color: var(--neg); font-weight: 650; }
+.bt-r { background: color-mix(in srgb, var(--text) 5%, transparent); }
+.bt-row strong.bt-r { font-weight: 800; }
+.bt-row strong.bt-f { color: var(--text); font-weight: 800; }
+.bt-row strong.bt-f.neg { color: var(--neg); }
+.bt-head .bt-r,
+.bt-head .bt-f { color: var(--muted); }
+.bt-head .bt-e,
+.bt-head .bt-s { font-weight: 750; }
+@media (max-width: 480px) {
+  .bt-row { grid-template-columns: 38px 1fr 1fr 1.05fr 1.1fr; }
+  .bt-row > * { padding: 9px 5px; }
+  .bt-row > :first-child { padding-left: 8px; }
+}
+@media (max-width: 350px) {
+  .bt-row { grid-template-columns: 30px 1fr 1fr 1.02fr 1.08fr; font-size: 11px; letter-spacing: -0.02em; }
+  .bt-row > * { padding: 9px 3px; }
+  .bt-row > :first-child { padding-left: 6px; }
+}
+
+/* v52: selo dos bancos com o ícone atual do app (fundo na cor da marca) e, no formulário, tocar no selo troca a imagem. */
+.bk.im { outline: 1px solid color-mix(in srgb, var(--text) 10%, transparent); outline-offset: -1px; }
+.bk-foto { position: relative; flex: none; display: block; border-radius: 15px; cursor: pointer; }
+.bk-foto > i { position: absolute; right: -6px; bottom: -6px; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: #fff; box-shadow: 0 0 0 2px var(--surface-2); }
+.bk-foto > i .i { width: 12px; height: 12px; stroke-width: 2.4; }
+.bk-foto:hover .bk { filter: brightness(1.08); }
+
+/* v52: anotações. "Selecionar" fica no alto da lista; no modo de seleção os grupos também são marcados
+   e a barra traz Mover (só anotações), Excluir e Cancelar. */
+.journal-barra.sel { flex-wrap: wrap; row-gap: 6px; background: color-mix(in srgb, var(--accent) 18%, var(--surface)); box-shadow: 0 10px 20px -16px rgba(0, 0, 0, 0.6); }
+.grupo.sel { box-shadow: inset 0 0 0 3px var(--accent); }
+.journal-index .grupo .journal-check { top: 10px; right: 10px; }
+.journal-index .grupo.sel .journal-check,
+.journal-index .journal-item.sel .journal-check { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+/* v52: Relatórios no celular — os números pequenos cabem (o que não couber desce de linha) */
+@media (max-width: 480px) {
+  .rel-kpis { flex-wrap: wrap; }
+  .rel-kpi { flex: 1 1 auto; padding: 11px 12px; }
+  .rel-kpi strong { font-size: 19px; }
+}
+
+/* v52: balanço no celular estreito — o cabeçalho encurta para não cortar */
+.bt-nf { font-style: normal; }
+@media (max-width: 350px) {
+  .bt-head > * { font-size: 10px; letter-spacing: -0.03em; }
+  .bt-nf { display: none; }
+}
+
+/* v52: seleção das anotações no celular — o X de cancelar vem primeiro, para os botões descerem juntos */
+@media (max-width: 480px) {
+  .journal-barra.sel { padding-left: 8px; }
+  .journal-barra.sel [data-action="nota-sel"] { order: -1; }
+  .journal-barra.sel:has([data-action="nota-mover"]) .grow { display: none; }
+  .journal-barra.sel:has([data-action="nota-mover"]) strong { flex: 1 0 calc(100% - 60px); }
+  .journal-barra.sel:has([data-action="nota-mover"]) .btn:not([data-action="nota-sel"]) { flex: 1 1 0; justify-content: center; }
+}
+
+/* v52: números do alto do balanço — no celular o rótulo encurta ("Entrou", "Saiu", "Sobrou") para não apertar */
+.bg-kpis em,
+.bg-kpis i { font-style: normal; }
+.bg-kpis em { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+@media (min-width: 351px) and (max-width: 480px) {
+  .bg-na { display: none; }
+  .bg-kpis small { font-size: 12px; }
+}
