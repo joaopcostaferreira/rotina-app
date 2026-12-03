@@ -65,7 +65,7 @@ export function createExtras(ctx) {
     return `<li><button type="button" class="aniv-item${p.dias === 0 ? ' hoje' : p.dias <= 7 ? ' perto' : ''}" style="--c:${c.cor}" data-action="aniv-edit" data-id="${a.id}">
       <span class="aniv-data"><strong>${p.d.getDate()}</strong>${icon(c.icone)}</span>
       <span class="aniv-nome"><strong>${esc(tx.tit)}</strong>${sub ? `<small class="muted">${esc(sub)}</small>` : ''}</span>
-      <span class="aniv-falta">${faltaTxt(p.dias)}</span>
+      <span class="aniv-falta">${p.dias === 0 ? 'Hoje' : p.dias === 1 ? 'Amanhã' : `${p.dias} dias`}</span>
     </button></li>`;
   }
 
@@ -146,11 +146,14 @@ export function createExtras(ctx) {
     if (prox) {
       const c = catDe(prox.a);
       const tx = textos(prox.a, prox.p);
-      dest = `<section class="card aniv-destaque" style="--c:${c.cor}">
-        <span class="aniv-bolo">${icon(c.icone)}</span>
-        <div><p class="muted sm">${prox.p.dias === 0 ? 'Hoje' : 'Próxima data'}</p>
-          <p class="aniv-dest-nome">${esc(tx.tit)}</p>
-          <p class="muted sm">${prox.p.dias === 0 ? 'É hoje!' : `${faltaTxt(prox.p.dias)} · ${SEMANA[prox.p.d.getDay()]}, ${Number(prox.a.dia)} de ${esc(MESES[prox.a.mes - 1])}`}${tx.anos ? ` · ${tx.anos}` : ''}</p></div>
+      dest = `<section class="hero-g aniv-hero">
+        <span class="aniv-hero-ic">${icon(c.icone)}</span>
+        <div class="aniv-hero-b">
+          <span class="aniv-hero-l">${prox.p.dias === 0 ? 'É hoje' : 'Próxima data'}</span>
+          <strong class="aniv-hero-n">${esc(tx.tit)}</strong>
+          <span class="aniv-hero-s">${SEMANA[prox.p.d.getDay()]}, ${Number(prox.a.dia)} de ${esc(MESES[prox.a.mes - 1])}${tx.anos ? ` · ${tx.anos}` : ''}</span>
+        </div>
+        <div class="aniv-hero-d">${prox.p.dias === 0 ? '<strong class="hj">Hoje</strong>' : `<strong>${prox.p.dias}</strong><span>${prox.p.dias === 1 ? 'dia' : 'dias'}</span>`}</div>
       </section>`;
     }
     return `${head}

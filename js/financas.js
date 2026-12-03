@@ -22,6 +22,50 @@ const GRUPOS = [
   ['aporte', 'Aporte'],
 ];
 const CORES = ['#8b5cf6', '#0ea5e9', '#14b8a6', '#22c55e', '#eab308', '#f97316', '#ef4444', '#ec4899', '#06b6d4', '#64748b'];
+// Bancos: selo com a cor e a sigla de cada um (desenhado aqui; não é o logotipo oficial do banco).
+// [id, nome, sigla, cor de fundo, cor da sigla, como reconhecer pelo nome da conta (minúsculo, sem acento)]
+const BANCOS = [
+  ['nubank', 'Nubank', 'Nu', '#820ad1', '#ffffff', /nubank|\bnu\b|roxinho/],
+  ['itau', 'Itaú', 'itaú', '#ec7000', '#ffffff', /itau/],
+  ['bradesco', 'Bradesco', 'bra', '#cc092f', '#ffffff', /bradesco/],
+  ['bb', 'Banco do Brasil', 'BB', '#fbe100', '#0038a8', /banco do brasil|\bbb\b/],
+  ['caixa', 'Caixa', 'CX', '#005ca9', '#ffffff', /caixa(?!inha)|\bcef\b/],
+  ['santander', 'Santander', 'San', '#ec0000', '#ffffff', /santander/],
+  ['inter', 'Inter', 'inter', '#ff7a00', '#ffffff', /\binter\b/],
+  ['c6', 'C6 Bank', 'C6', '#242424', '#ffffff', /\bc6\b/],
+  ['picpay', 'PicPay', 'Pic', '#11c76f', '#ffffff', /pic ?pay/],
+  ['mercadopago', 'Mercado Pago', 'MP', '#00b1ea', '#ffffff', /mercado ?pago|\bmp\b/],
+  ['pagbank', 'PagBank', 'Pag', '#00a859', '#ffffff', /pagbank|pagseguro/],
+  ['neon', 'Neon', 'neon', '#00d4d8', '#06262b', /\bneon\b/],
+  ['next', 'Next', 'next', '#00e676', '#06210f', /\bnext\b/],
+  ['original', 'Original', 'Or', '#3aaa35', '#ffffff', /\boriginal\b/],
+  ['safra', 'Safra', 'Sa', '#1c2a4d', '#e3c16f', /safra/],
+  ['btg', 'BTG Pactual', 'BTG', '#0b2a5b', '#ffffff', /\bbtg\b/],
+  ['xp', 'XP', 'XP', '#1a1a1a', '#ffd100', /\bxp\b/],
+  ['rico', 'Rico', 'rico', '#ff5500', '#ffffff', /\brico\b/],
+  ['sicoob', 'Sicoob', 'Sc', '#003641', '#c9d200', /sicoob/],
+  ['sicredi', 'Sicredi', 'Si', '#3fa110', '#ffffff', /sicredi/],
+  ['banrisul', 'Banrisul', 'Bz', '#0a5cab', '#ffffff', /banrisul/],
+  ['will', 'Will Bank', 'will', '#ffd900', '#1a1a1a', /\bwill\b/],
+  ['pan', 'Banco Pan', 'PAN', '#0093d0', '#ffffff', /\bpan\b/],
+  ['bmg', 'BMG', 'BMG', '#f58220', '#ffffff', /\bbmg\b/],
+  ['digio', 'Digio', 'Di', '#002d72', '#ffffff', /digio/],
+  ['iti', 'Iti', 'iti', '#ff3d7f', '#ffffff', /\biti\b/],
+  ['99pay', '99Pay', '99', '#ffdd00', '#1a1a1a', /99 ?pay/],
+  ['recargapay', 'RecargaPay', 'RP', '#1b6cf2', '#ffffff', /recarga ?pay/],
+  ['stone', 'Stone', 'St', '#00a868', '#ffffff', /\bstone\b/],
+  ['infinitepay', 'InfinitePay', 'IP', '#16181d', '#c8ff3d', /infinite ?pay/],
+  ['cora', 'Cora', 'Co', '#fe3e6d', '#ffffff', /\bcora\b/],
+  ['wise', 'Wise', 'W', '#9fe870', '#163300', /\bwise\b/],
+  ['paypal', 'PayPal', 'PP', '#003087', '#ffffff', /paypal/],
+  ['nomad', 'Nomad', 'No', '#ffd400', '#1a1a1a', /\bnomad\b/],
+  ['dinheiro', 'Dinheiro', 'R$', '#2f9e44', '#ffffff', /dinheiro|carteira|especie/],
+  ['reserva', 'Reserva / caixinha', 'Res', '#0ea5e9', '#ffffff', /reserva|caixinha|poupanca|cofrinho/],
+  ['vale', 'Vale (VR / VA)', 'VR', '#f59e0b', '#231503', /\bvale\b|\bvr\b|\bva\b|alelo|sodexo|pluxee/],
+  ['invest', 'Investimentos', 'Inv', '#6d28d9', '#ffffff', /invest|corretora|tesouro/],
+];
+const BANCO = new Map(BANCOS.map((b) => [b[0], b]));
+const bancoOk = (v) => (v === 'outro' || BANCO.has(v) ? v : null);
 const TABS = [
   ['resumo', 'Resumo'],
   ['extrato', 'Extrato'],
@@ -89,7 +133,14 @@ export function createFin(ctx) {
           if (e.abat != null) e.abat = objs(e.abat);
         }
         for (const c of cats) c.limite = Number(c.limite) > 0 ? Number(c.limite) : null;
+        // Meta de saldo da conta: valor e mês final ("AAAA-MM"), os dois opcionais.
+        for (const c of contas) {
+          c.meta = Number(c.meta) > 0 ? Number(c.meta) : null;
+          c.metaAte = c.meta && mesOk(c.metaAte) ? c.metaAte : null;
+          c.banco = bancoOk(c.banco);
+        }
         for (const k of cartoes) {
+          k.banco = bancoOk(k.banco);
           k.fecha = Number(k.fecha) || 0;
           k.venc = Number(k.venc) || 0;
         }
@@ -153,6 +204,34 @@ export function createFin(ctx) {
   const valorInput = (v) => (v ? String(r2(v).toFixed(2)).replace('.', ',') : '');
 
   const corOk = (c) => (typeof c === 'string' && /^#[0-9a-f]{3,8}$/i.test(c.trim()) ? c.trim() : null);
+  // Preferências de visualização (Ajustes › Finanças: o que aparece).
+  const pref = (k, padrao) => (S.profile && typeof S.profile[k] === 'boolean' ? S.profile[k] : padrao);
+  // Banco de uma conta ou cartão: o escolhido ou, se ainda não escolheu, o que o nome indica.
+  function bancoDe(x) {
+    if (!x || x.banco === 'outro') return null;
+    if (BANCO.has(x.banco)) return BANCO.get(x.banco);
+    const n = norm(x.nome || '');
+    return (n && BANCOS.find((b) => b[5].test(n))) || null;
+  }
+  // Cor de letra que dá leitura em cima de uma cor qualquer.
+  const tinta = (hex) => {
+    const m = /^#([0-9a-f]{6})$/i.exec(hex || '');
+    if (!m) return '#ffffff';
+    const n = parseInt(m[1], 16);
+    return 0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255) > 160 ? '#16181d' : '#ffffff';
+  };
+  const iniciais = (nome) => {
+    const p = String(nome || '').trim().split(/\s+/).filter(Boolean);
+    return ((p[0]?.[0] || '?') + (p[1]?.[0] || p[0]?.[1] || '')).toUpperCase();
+  };
+  // Selo: quadradinho com a cor e a sigla do banco; sem banco, a cor da conta e as iniciais do nome.
+  function selo(x, cls = '') {
+    const b = bancoDe(x);
+    const cor = b ? b[3] : corOk(x?.cor) || '#64748b';
+    const sig = b ? b[2] : iniciais(x?.nome);
+    return `<span class="bk${cls ? ` ${cls}` : ''}${sig.length > 2 ? ` n${Math.min(sig.length, 5)}` : ''}" style="--bk:${cor};--bi:${b ? b[4] : tinta(cor)}" aria-hidden="true">${esc(sig)}</span>`;
+  }
+  const mesOk = (v) => typeof v === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(v);
   const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
   const mesCurto = (ym) => `${MESES[Number(ym.slice(5, 7)) - 1]}/${ym.slice(2, 4)}`;
   // O que sai daqui vai direto para a tela: só dígitos e a barra.
@@ -393,58 +472,112 @@ export function createFin(ctx) {
     // Previsto até o fim do mês aberto: saldo de hoje + o que ainda não aconteceu até lá.
     const pendentes = F().tx.filter((t) => !t.realizado && t.contaId && t.data <= fim);
     const previsto = r2(total + pendentes.reduce((s, t) => s + sinal(t) * t.valor, 0));
-
     const contas = F().contas.filter((c) => !c.arquivada || Math.abs(sal[c.id]) > 0.004);
-    const aReceber = r2(F().emp.reduce((s, e) => s + falta(e), 0));
-    const linhaConta = (c) => `<li><button type="button" data-action="fin-edit-conta" data-id="${c.id}">
-      <span class="dot" style="--c:${c.cor || '#64748b'}"></span><span class="grow">${esc(c.nome)}</span>
-      <strong class="${sal[c.id] < 0 ? 'neg' : ''}">${brl(sal[c.id])}</strong></button></li>`;
+    const devem = F().emp.filter((e) => falta(e) > 0.004);
+    const aReceber = r2(devem.reduce((s, e) => s + falta(e), 0));
+    const verFalta = pref('finVerFalta', false);
+    const verPrev = pref('finVerPrev', true);
+    const m = esc(mesCurto(ym));
 
-    // Resultado do mês até agora (só o que já aconteceu); o previsto aparece embaixo quando é diferente.
+    // Resultado do mês até agora (só o que já aconteceu) e o previsto, quando é diferente.
     const res = r2(soma(ent.filter((t) => t.realizado)) - soma(sai.filter((t) => t.realizado)));
     const resPrev = r2(soma(ent) - soma(sai));
 
-    // Entradas e saídas do mês, logo abaixo do saldo: tocar abre a lista no Extrato.
-    const kpi = (cls, tab, rot, lista, falta) => {
+    // Entradas e saídas do mês, dentro do cartão do saldo: tocar abre a lista no Extrato.
+    const io = (cls, tab, rot, lista, faltaTxt) => {
       const tot = soma(lista);
       const pend = r2(tot - soma(lista.filter((t) => t.realizado)));
-      return `<button type="button" class="kpi ${cls}" data-action="fin-tab" data-tab="${tab}" title="Ver as ${rot.toLowerCase()} de ${esc(mesCurto(ym))}">
-        <span class="kpi-rot">${icon(cls === 'in' ? 'up' : 'down')}${rot}<span class="kpi-mes">&nbsp;de ${esc(mesCurto(ym))}</span></span><strong>${brl(tot)}</strong>
-        <small class="muted">${pend > 0.004 ? `${falta} ${brl(pend)}` : tot ? 'tudo em dia' : 'nada lançado'}</small></button>`;
+      return `<button type="button" class="fin-io ${cls}" data-action="fin-tab" data-tab="${tab}" title="Ver as ${rot.toLowerCase()} de ${m}">
+        <small>${icon(cls === 'in' ? 'up' : 'down')}${rot}</small><strong>${brl(tot)}</strong>
+        ${verFalta && pend > 0.004 ? `<em>${faltaTxt} ${brl(pend)}</em>` : ''}</button>`;
     };
+    const graf = S.finGraf === 'ganhos' ? 'ganhos' : 'gastos';
+    const segB = (id, rot) =>
+      `<button type="button" class="fin-seg-b${graf === id ? ' on' : ''}" data-action="fin-graf" data-tipo="${id}" aria-pressed="${graf === id}">${rot}</button>`;
+    const linhaConta = (c) => `<li><button type="button" data-action="fin-edit-conta" data-id="${esc(c.id)}">
+      ${selo(c, 'sm')}<span class="grow">${esc(c.nome)}</span>
+      <strong class="${sal[c.id] < 0 ? 'neg' : ''}">${brl(sal[c.id])}</strong></button></li>`;
 
-    // Duas colunas independentes: Saldo + Cartões à esquerda e o mês à direita (os cartões ficam colados no saldo).
-    return `<div class="fin-grid">
+    // Ordem (no celular, de cima para baixo): saldo, avisos curtos, cartões, vencimentos, o mês, contas, metas e o ano.
+    return `<div class="fin-grid fin-r">
       <div class="fin-col">
-        <section class="card fin-saldo">
-          <p class="muted sm">Saldo total</p>
-          <p class="fin-big ${total < 0 ? 'neg' : ''}">${brl(total)}</p>
-          <p class="muted sm">Previsto no fim de ${esc(mesCurto(ym))}: <strong>${brl(previsto)}</strong></p>
-          ${aReceber ? `<p class="muted sm">Emprestado, a receber: <strong>${brl(aReceber)}</strong></p>` : ''}
-          <div class="fin-kpis duo">${kpi('in', 'receitas', 'Entradas', ent, 'falta receber')}${kpi('out', 'despesas', 'Saídas', sai, 'falta pagar')}</div>
-          <ul class="fin-contas">${contas.map(linhaConta).join('')}</ul>
+        <section class="fin-hero">
+          <p class="fin-hero-l">Saldo total</p>
+          <p class="fin-hero-v">${brl(total)}</p>
+          <div class="fin-hero-io">${io('in', 'receitas', 'Entradas', ent, 'falta receber')}${io('out', 'despesas', 'Saídas', sai, 'falta pagar')}</div>
         </section>
+        <div class="fin-pills">
+          ${
+            verPrev
+              ? `<div class="fin-pill" title="Saldo de hoje mais o que ainda vai entrar e sair até o fim do mês"><span class="fin-pill-i">${icon('tendencia')}</span>
+            <span class="fin-pill-t"><small>No fim de ${MESES[Number(ym.slice(5, 7)) - 1]}</small><strong class="${previsto < 0 ? 'neg' : ''}">${brl(previsto)}</strong></span></div>`
+              : ''
+          }
+          <button type="button" class="fin-pill" data-action="fin-emps" title="Dinheiro emprestado: ver quem deve"><span class="fin-pill-i">${icon('maos')}</span>
+            <span class="fin-pill-t"><small>${devem.length ? `A receber (${devem.length})` : 'Emprestado'}</small><strong>${devem.length ? brl(aReceber) : 'Ninguém deve'}</strong></span></button>
+        </div>
+        ${cartoesHTML()}
         ${vencHTML()}
-        ${F().cartoes.length ? `<section class="card fin-cartoes"><h2 class="card-title">${icon('cartao')}Cartões</h2>${F().cartoes.map(cartaoCard).join('')}</section>` : ''}
       </div>
 
-      <section class="card fin-mesbox">
-        <h2 class="card-title">${icon('calendario')}${esc(U.fmtMes(ym))}</h2>
-        <p class="muted sm fin-res-l">Resultado do mês até agora</p>
-        <p class="fin-big fin-res ${res < 0 ? 'neg' : 'pos'}">${comSinal(res)}</p>
-        ${Math.abs(resPrev - res) > 0.004 ? `<p class="muted sm">Previsto até o fim do mês: <strong>${comSinal(resPrev)}</strong></p>` : ''}
-        ${pizzaHTML('ganhos', ent)}
-        ${pizzaHTML('gastos', sai)}
-      </section>
+      <div class="fin-col">
+        <section class="card fin-mesbox">
+          <h2 class="card-title">${icon('calendario')}${esc(U.fmtMes(ym))}</h2>
+          <div class="fin-resrow"><span>Resultado até agora</span><strong class="${res < 0 ? 'neg' : 'pos'}">${comSinal(res)}</strong></div>
+          ${verPrev && Math.abs(resPrev - res) > 0.004 ? `<div class="fin-resrow sm"><span>Previsto até o fim do mês</span><strong>${comSinal(resPrev)}</strong></div>` : ''}
+          ${
+            pref('finVerGraf', true)
+              ? `<div class="fin-seg" role="group" aria-label="Qual gráfico ver">${segB('gastos', 'Gastos')}${segB('ganhos', 'Ganhos')}</div>
+          ${pizzaHTML(graf, graf === 'ganhos' ? ent : sai)}`
+              : ''
+          }
+        </section>
+        ${
+          pref('finVerContas', true) && contas.length
+            ? `<section class="card fin-contasbox">
+          <header class="fin-sec-head"><h2 class="card-title">${icon('banco')}Contas</h2>
+            <button type="button" class="icon-btn sm" data-action="fin-tab" data-tab="contas" aria-label="Gerenciar contas e cartões" title="Gerenciar contas e cartões">${icon('edit')}</button></header>
+          <ul class="fin-contas">${contas.map(linhaConta).join('')}</ul>
+        </section>`
+            : ''
+        }
+        ${metasHTML(sal)}
+      </div>
 
-      ${empBoxHTML()}
-
-      ${fluxoHTML()}
+      ${pref('finVerBalanco', true) ? fluxoHTML() : ''}
     </div>`;
   }
 
+  // ---------- Metas: quanto falta para uma conta chegar ao valor escolhido ----------
+  // A meta fica na própria conta (campos meta e metaAte); o progresso é o saldo de hoje dela, sem lançar nada a mais.
+  function metasHTML(sal) {
+    const lista = F().contas.filter((c) => c.meta && !c.arquivada);
+    if (!lista.length) return '';
+    const mesHoje = U.todayStr().slice(0, 7);
+    const linha = (c) => {
+      const tem = sal[c.id] || 0;
+      const falta = r2(c.meta - tem);
+      const pct = Math.max(0, Math.min(100, Math.floor((tem * 100) / c.meta)));
+      let nota;
+      if (falta <= 0.004) nota = '<span class="pos">Meta batida.</span>';
+      else if (!c.metaAte) nota = `Faltam ${brl(falta)}.`;
+      else if (c.metaAte < mesHoje) nota = `Faltam ${brl(falta)}. O prazo era ${esc(mesCurto(c.metaAte))}.`;
+      else {
+        // Meses que restam, contando o atual.
+        const n = (Number(c.metaAte.slice(0, 4)) - Number(mesHoje.slice(0, 4))) * 12 + Number(c.metaAte.slice(5)) - Number(mesHoje.slice(5)) + 1;
+        nota = `Faltam ${brl(falta)}: ${brl(r2(falta / n))} por mês até ${esc(mesCurto(c.metaAte))}.`;
+      }
+      return `<li><button type="button" class="fin-meta" data-action="fin-edit-conta" data-id="${esc(c.id)}" style="--c:${c.cor || '#64748b'}" title="Editar a conta e a meta">
+        <span class="fin-meta-top">${selo(c, 'sm')}<span class="grow">${esc(c.nome)}</span><strong>${pct}%</strong></span>
+        <span class="bar" role="img" aria-label="${pct}% da meta"><span style="width:${pct}%"></span></span>
+        <small class="muted">${brl(tem)} de ${brl(c.meta)}</small>
+        <small class="muted">${nota}</small></button></li>`;
+    };
+    return `<section class="card fin-metas"><h2 class="card-title">${icon('bandeira')}Metas</h2><ul>${lista.map(linha).join('')}</ul></section>`;
+  }
+
   // ---------- Vencimentos: o que está atrasado e o que vence nos próximos dias ----------
-  // Só no mês atual. Lançamento de conta ainda não pago/recebido e fatura de cartão em aberto (uma linha por fatura).
+  // Só no mês atual. Lançamento de conta ainda não pago/recebido (a fatura de cartão aparece no próprio cartão).
   // Na tela: os atrasados mais recentes (até VENC_ATRAS) e os próximos (até VENC_MAX); o resto fica no Extrato.
   const VENC_DIAS = 7;
   const VENC_MAX = 8;
@@ -458,36 +591,10 @@ export function createFin(ctx) {
       if (t.realizado || t.cartaoId || !t.contaId || !t.data || t.data > ate || ehSaldoIni(t)) continue;
       itens.push({ data: t.data, valor: sinal(t) * t.valor, html: txRow(t) });
     }
-    for (const k of F().cartoes) {
-      const porMes = new Map();
-      for (const t of doCartao(k.id)) {
-        if (t.realizado || t.tipo !== 'saida' || !/^\d{4}-\d{2}/.test(t.data || '')) continue;
-        const ym = t.data.slice(0, 7);
-        porMes.set(ym, [...(porMes.get(ym) || []), t]);
-      }
-      for (const [ym, ts] of porMes) {
-        const venc = diaNoMes(ym, k.venc || 10);
-        if (venc > ate) continue;
-        itens.push({
-          data: venc,
-          valor: -soma(ts),
-          html: `<li class="tx prev" style="--c:${k.cor || '#8b5cf6'}">
-            <button type="button" class="tx-check" data-action="fin-pagar" data-id="${esc(k.id)}" data-mes="${ym}" aria-label="Pagar fatura" title="Pagar fatura">${icon('check')}</button>
-            <button type="button" class="tx-main" data-action="fin-fatura" data-id="${esc(k.id)}" data-mes="${ym}">
-              <span class="tx-nome">Fatura ${esc(k.nome)}</span>
-              <span class="tx-meta">${diaMes(venc)} · ${ts.length} compra${ts.length === 1 ? '' : 's'} · ${esc(mesCurto(ym))}</span>
-            </button>
-            <span class="tx-val out">−${brl(soma(ts))}</span></li>`,
-        });
-      }
-    }
     if (!itens.length) return '';
     itens.sort((a, b) => a.data.localeCompare(b.data));
     const total = (l) => r2(l.reduce((s, x) => s + x.valor, 0));
-    const pagar = -total(itens.filter((x) => x.valor < 0));
-    const receber = total(itens.filter((x) => x.valor > 0));
     const atras = itens.filter((x) => x.data < hoje);
-    const nAtras = atras.length;
     const visAtras = atras.slice(-VENC_ATRAS);
     const vis = itens.filter((x) => x.data >= hoje).slice(0, VENC_MAX);
     const resto = itens.length - visAtras.length - vis.length;
@@ -495,13 +602,6 @@ export function createFin(ctx) {
       l.length ? `<li class="tx-dia${cls}"><span>${rot}</span><span>${comSinal(total(todos))}</span></li>${l.map((x) => x.html).join('')}` : '';
     return `<section class="card fin-venc">
       <header class="fin-sec-head"><h2 class="card-title">${icon('sino')}Vencimentos</h2><span class="muted sm">até ${diaMes(ate)}</span></header>
-      <p class="muted sm">${[
-        pagar > 0.004 ? `A pagar <strong>${brl(pagar)}</strong>` : '',
-        receber > 0.004 ? `${pagar > 0.004 ? 'a' : 'A'} receber <strong class="pos">${brl(receber)}</strong>` : '',
-        nAtras ? `<strong class="neg">${nAtras} atrasad${nAtras === 1 ? 'o' : 'os'}</strong>` : '',
-      ]
-        .filter(Boolean)
-        .join(' · ')}</p>
       <ul class="tx-list">
         ${bloco('Atrasados', visAtras, ' atras', atras)}
         ${bloco('Hoje', vis.filter((x) => x.data === hoje))}
@@ -548,7 +648,8 @@ export function createFin(ctx) {
   }
   function pizzaHTML(tipo, lista) {
     const P = PIZZA[tipo];
-    if (!lista.length) return `<div class="fin-ganhos fin-${tipo}"><p class="fin-ganhos-tit">${P.tit}</p><p class="muted sm">${P.vazio}</p></div>`;
+    const verFalta = pref('finVerFalta', false);
+    if (!lista.length) return `<div class="fin-ganhos fin-${tipo}"><p class="muted sm">${P.vazio}</p></div>`;
     const por = new Map();
     for (const t of lista) {
       const k = chavePizza(tipo, t);
@@ -575,7 +676,6 @@ export function createFin(ctx) {
       return a;
     });
     return `<div class="fin-ganhos fin-${tipo}">
-      <p class="fin-ganhos-tit">${P.tit}</p>
       <div class="fin-ganhos-corpo" data-pizza>
         <svg class="fin-pizza" viewBox="0 0 120 120" role="img" aria-label="${P.aria}">
           <g transform="rotate(-90 60 60)">${arcos.join('')}</g>
@@ -585,12 +685,12 @@ export function createFin(ctx) {
         <ul class="fin-ganhos-lista">${grupos
           .map(
             (g, i) => `<li data-g="${i}" data-action="fin-pizza-ver" data-tipo="${tipo}" data-k="${esc(g.k)}" title="Ver os lançamentos do mês"><span class="fin-g-cor" style="background:${cor(i)}"></span>
-            <button type="button" class="fin-g-nome">${esc(g.nome)}${g.falta ? ` <small class="muted">${g.falta === g.valor ? P.falta : `${brl(g.falta)} ${P.falta}`}</small>` : ''}</button>
+            <button type="button" class="fin-g-nome">${esc(g.nome)}${verFalta && g.falta ? ` <small class="muted">${g.falta === g.valor ? P.falta : `${brl(g.falta)} ${P.falta}`}</small>` : ''}</button>
             <strong>${brl(g.valor)}</strong><small class="muted fin-g-pct">${pctDe(g.valor, total)}</small>${limHTML(g)}</li>`,
           )
           .join('')}</ul>
       </div>
-      ${falta ? `<p class="muted sm">Inclui ${brl(falta)} ainda ${P.falta}.</p>` : ''}
+      ${verFalta && falta ? `<p class="muted sm">Inclui ${brl(falta)} ainda ${P.falta}.</p>` : ''}
     </div>`;
   }
   // Janela com os lançamentos de um cliente (ganhos) ou de uma descrição (gastos) no mês aberto, por dia.
@@ -639,37 +739,6 @@ export function createFin(ctx) {
     const corpo = e.target.closest?.('[data-pizza]');
     if (corpo && e.pointerType === 'mouse' && !corpo.contains(e.relatedTarget)) destacaPizza(corpo, null);
   });
-
-  // Dinheiro emprestado direto no Resumo: botão de emprestar e a lista de quem deve.
-  function empBoxHTML() {
-    const ativos = F().emp.filter((e) => falta(e) > 0.004).sort((a, b) => (b.data || '').localeCompare(a.data || ''));
-    const quitados = F().emp.length - ativos.length;
-    const aReceber = r2(ativos.reduce((s, e) => s + falta(e), 0));
-    return `<section class="card fin-empbox">
-      <div class="fin-empbox-top">
-        <h2 class="card-title">${icon('financas')}Dinheiro emprestado</h2>
-        <button type="button" class="btn soft sm" data-action="fin-emp-novo">${icon('plus')}Emprestar</button>
-      </div>
-      ${
-        ativos.length
-          ? `<p class="muted sm">A receber: <strong>${brl(aReceber)}</strong></p>
-        <ul class="fin-emps fin-emps-mini">${ativos
-          .map(
-            (e) => `<li class="fin-emp">
-          <button type="button" class="grow" data-action="fin-emp-edit" data-id="${e.id}">
-            <span class="fin-emp-nome">${esc(e.nome)}</span>
-            <small class="muted">emprestou <span class="nw">${brl(e.valor)}</span>${recebido(e) ? ` · recebeu <span class="nw">${brl(recebido(e))}</span>` : ''}</small>
-          </button>
-          <strong class="nw">${brl(falta(e))}</strong>
-          <button type="button" class="btn soft sm" data-action="fin-abater" data-id="${e.id}">Abater</button>
-        </li>`,
-          )
-          .join('')}</ul>`
-          : '<p class="muted sm">Ninguém te deve agora.</p>'
-      }
-      ${quitados ? `<button type="button" class="fin-cats-btn" data-action="fin-quitados">${icon('right')}Quitados (${quitados})</button>` : ''}
-    </section>`;
-  }
 
   // ---------- Dinheiro emprestado ----------
   // Sai da conta quando você empresta e volta quando abate. Não conta como saída nem como entrada.
@@ -807,29 +876,56 @@ export function createFin(ctx) {
     </div>`);
   }
 
-  function cartaoCard(k) {
+  // Cartão no Resumo: só o essencial numa linha (selo, nome, valor da fatura e o check de pagar). Tocar abre o cartão.
+  function cartaoLinha(k, ym, atrasada = false) {
+    const fat = fatura(k, ym);
+    const aberta = fat.filter((t) => !t.realizado);
     const u = usado(k);
     const pct = k.limite ? Math.min(100, Math.round((u * 100) / k.limite)) : 0;
-    const ym = mesFatura(k);
-    const fat = fatura(k, ym);
-    const valorFat = soma(fat);
-    const aberta = fat.filter((t) => !t.realizado);
-    const estado = !fat.length ? 'Sem compras' : aberta.length ? `vence ${diaMes(diaNoMes(ym, k.venc || 10))}` : 'Paga';
-    return `<div class="fin-cartao" style="--c:${k.cor || '#8b5cf6'}">
-      <div class="fin-cartao-top">
-        <button type="button" class="link-plain" data-action="fin-edit-cartao" data-id="${k.id}"><span class="dot"></span><strong>${esc(k.nome)}</strong></button>
-        <span class="muted sm">Fatura de ${esc(mesCurto(ym))}: <strong>${brl(valorFat)}</strong> · ${estado}</span>
-      </div>
-      <div class="bar" role="img" aria-label="${pct}% do limite usado"><span style="width:${pct}%"></span></div>
-      <div class="fin-cartao-foot muted sm">
-        <span>Usado ${brl(u)} de ${brl(k.limite || 0)}</span><span>Disponível <strong>${brl((k.limite || 0) - u)}</strong></span>
-      </div>
-      <div class="btn-row">
-        <button type="button" class="btn soft sm" data-action="fin-gasto-cartao" data-id="${k.id}">${icon('plus')}<span><span class="so-largo">Adicionar gasto</span><span class="so-curto">Gasto</span></span></button>
-        <button type="button" class="btn ghost sm" data-action="fin-fatura" data-id="${k.id}" data-mes="${ym}">${icon('nota')}<span><span class="so-largo">Ver fatura</span><span class="so-curto">Fatura</span></span></button>
-        ${aberta.length ? `<button type="button" class="btn ghost sm" data-action="fin-pagar" data-id="${k.id}" data-mes="${ym}">${icon('check')}<span><span class="so-largo">Pagar fatura</span><span class="so-curto">Pagar</span></span></button>` : ''}
-      </div>
-    </div>`;
+    const venc = diaNoMes(ym, k.venc || 10);
+    // Texto curto embaixo do nome; o mês só aparece quando a fatura não é a do mês aberto.
+    const mes3 = MESES[Number(ym.slice(5, 7)) - 1];
+    const Mes3 = mes3[0].toUpperCase() + mes3.slice(1);
+    const estado = atrasada ? `venceu ${diaMes(venc)}` : !fat.length ? 'sem compras' : !aberta.length ? 'paga' : pref('finVerVenc', true) ? `vence ${diaMes(venc)}` : '';
+    const sub = atrasada || ym !== S.finMes ? [Mes3, estado].filter(Boolean).join(' · ') : estado ? estado[0].toUpperCase() + estado.slice(1) : `Fatura de ${mes3}`;
+    const mesTxt = esc(mesCurto(ym));
+    const check = aberta.length
+      ? `<button type="button" class="tx-check" data-action="fin-pagar" data-id="${esc(k.id)}" data-mes="${ym}" aria-label="Pagar a fatura de ${mesTxt}" title="Pagar a fatura">${icon('check')}</button>`
+      : fat.length
+        ? `<span class="tx-check on" role="img" aria-label="Fatura paga" title="Fatura paga">${icon('check')}</span>`
+        : '';
+    return `<li class="fin-kl${atrasada ? ' atras' : ''}">
+      <button type="button" class="fin-kl-main" data-action="fin-fatura" data-id="${esc(k.id)}" data-mes="${ym}" title="Abrir ${esc(k.nome)}">
+        ${selo(k)}
+        <span class="fin-kl-t"><strong>${esc(k.nome)}</strong><small>${sub}</small></span>
+        <span class="fin-kl-v">${brl(atrasada ? soma(aberta) : soma(fat))}</span>
+      </button>
+      ${check}
+      ${
+        !atrasada && pref('finVerLimite', false) && k.limite
+          ? `<div class="fin-kl-lim"><span class="bar${u > k.limite ? ' over' : ''}" role="img" aria-label="${pct}% do limite usado"><span style="width:${pct}%"></span></span>
+        <small class="muted">${brl(u)} de ${brl(k.limite)}</small></div>`
+          : ''
+      }
+    </li>`;
+  }
+  function cartoesHTML() {
+    if (!F().cartoes.length) return '';
+    const mesHoje = U.todayStr().slice(0, 7);
+    const linhas = [];
+    for (const k of F().cartoes) {
+      const ym = mesFatura(k);
+      // No mês de hoje, fatura antiga que ficou sem pagar aparece junto do cartão, antes da atual.
+      if (S.finMes === mesHoje) {
+        const velhas = new Set();
+        for (const t of doCartao(k.id)) {
+          if (!t.realizado && t.tipo === 'saida' && /^\d{4}-\d{2}/.test(t.data || '') && t.data.slice(0, 7) < ym) velhas.add(t.data.slice(0, 7));
+        }
+        for (const v of [...velhas].sort()) linhas.push(cartaoLinha(k, v, true));
+      }
+      linhas.push(cartaoLinha(k, ym));
+    }
+    return `<section class="card fin-cartoes"><h2 class="card-title">${icon('cartao')}Cartões</h2><ul class="fin-kls">${linhas.join('')}</ul></section>`;
   }
 
   // Calendário semanal de gastos.
@@ -902,22 +998,25 @@ export function createFin(ctx) {
     const prim = linhas.findIndex((l) => l.e || l.s || Math.abs(l.fim) > 0.004);
     const sel = linhas.findIndex((l) => l.ym === S.finMes);
     const visiveis = prim > 0 ? linhas.slice(Math.min(prim, sel < 0 ? prim : sel)) : linhas;
+    const w = (v) => (v / max).toFixed(3);
     return `<section class="card fin-fluxo">
-      <h2 class="card-title">${icon('rotina')}Balanço mensal · ${ano}</h2>
-      <div class="fluxo">
-        <div class="fluxo-row fluxo-head muted sm"><span>Mês</span><span>Entradas</span><span>Saídas</span><span>Saldo no fim</span></div>
+      <header class="fin-sec-head"><h2 class="card-title">${icon('relatorios')}Balanço de ${ano}</h2>
+        <span class="bm-leg"><i class="in"></i>Entradas<i class="out"></i>Saídas</span></header>
+      <div class="bm">
         ${visiveis
           .map(
-            (l) => `<button type="button" class="fluxo-row${l.ym === S.finMes ? ' on' : ''}${l.ym > hoje.slice(0, 7) ? ' futuro' : ''}" data-action="fin-ir-mes" data-mes="${l.ym}">
-            <span>${esc(mesCurto(l.ym))}</span>
-            <span class="pos"><i class="fbar in" style="width:${Math.round((l.e * 100) / max)}%"></i>${brlCurto(l.e)}</span>
-            <span class="neg"><i class="fbar out" style="width:${Math.round((l.s * 100) / max)}%"></i>${brlCurto(l.s)}</span>
-            <span class="${l.fim < 0 ? 'neg' : ''}"><strong>${brlCurto(l.fim)}</strong><small class="${l.r < 0 ? 'neg' : 'pos'}">${l.r < 0 ? '−' : '+'}${brlCurto(Math.abs(l.r))}</small></span>
+            (l) => `<button type="button" class="bm-row${l.ym === S.finMes ? ' on' : ''}${l.ym > hoje.slice(0, 7) ? ' futuro' : ''}" data-action="fin-ir-mes" data-mes="${l.ym}" title="Abrir ${esc(U.fmtMes(l.ym))}">
+            <span class="bm-mes">${MESES[Number(l.ym.slice(5)) - 1]}</span>
+            <span class="bm-bars">
+              <span class="bm-b in"><i style="--w:${w(l.e)}"></i><em>${brlCurto(l.e)}</em></span>
+              <span class="bm-b out"><i style="--w:${w(l.s)}"></i><em>${brlCurto(l.s)}</em></span>
+            </span>
+            <span class="bm-fim"><strong class="${l.fim < 0 ? 'neg' : ''}">${brlCurto(l.fim)}</strong><small class="${l.r < 0 ? 'neg' : 'pos'}">${l.r < 0 ? '−' : '+'}${brlCurto(Math.abs(l.r))}</small></span>
           </button>`,
           )
           .join('')}
       </div>
-      <p class="muted sm">Meses futuros mostram o que já está lançado como previsto (parcelas, contas fixas).</p>
+      <p class="muted sm bm-nota">À direita, o saldo no fim de cada mês. Os meses futuros contam o que já está lançado.</p>
     </section>`;
   }
 
@@ -1251,12 +1350,13 @@ export function createFin(ctx) {
     return `<div class="fin-grid">
       <div class="fin-col">
       <section class="card">
-        <header class="fin-sec-head"><h2 class="card-title">${icon('financas')}Contas</h2>
+        <header class="fin-sec-head"><h2 class="card-title">${icon('banco')}Contas</h2>
           <button type="button" class="btn ghost sm" data-action="fin-new-conta">${icon('plus')}Conta</button></header>
         <ul class="fin-contas">${F()
           .contas.map(
-            (c) => `<li><button type="button" data-action="fin-edit-conta" data-id="${c.id}"><span class="dot" style="--c:${c.cor || '#64748b'}"></span>
-            <span class="grow">${esc(c.nome)}${c.arquivada ? ' <small class="muted">(arquivada)</small>' : ''}</span><strong class="${sal[c.id] < 0 ? 'neg' : ''}">${brl(sal[c.id])}</strong></button></li>`,
+            (c) => `<li><button type="button" data-action="fin-edit-conta" data-id="${c.id}">${selo(c, 'sm')}
+            <span class="grow">${esc(c.nome)}${c.arquivada ? ' <small class="muted">(arquivada)</small>' : ''}</span>
+            ${c.meta ? `<small class="muted fin-lim-t">meta ${brl(c.meta)}</small>` : ''}<strong class="${sal[c.id] < 0 ? 'neg' : ''}">${brl(sal[c.id])}</strong></button></li>`,
           )
           .join('')}</ul>
       </section>
@@ -1274,7 +1374,17 @@ export function createFin(ctx) {
       <section class="card">
         <header class="fin-sec-head"><h2 class="card-title">${icon('cartao')}Cartões</h2>
           <button type="button" class="btn ghost sm" data-action="fin-new-cartao">${icon('plus')}Cartão</button></header>
-        ${F().cartoes.length ? F().cartoes.map(cartaoCard).join('') : '<p class="muted sm">Nenhum cartão.</p>'}
+        ${
+          F().cartoes.length
+            ? `<ul class="fin-contas fin-edit-l">${F()
+                .cartoes.map(
+                  (k) => `<li><button type="button" data-action="fin-edit-cartao" data-id="${esc(k.id)}" title="Editar o cartão (nome, limite, datas)">${selo(k, 'sm')}
+              <span class="grow">${esc(k.nome)}</span>${icon('edit')}</button></li>`,
+                )
+                .join('')}</ul>
+          <p class="muted sm">A fatura, os gastos e o pagamento ficam no Resumo: toque no cartão.</p>`
+            : '<p class="muted sm">Nenhum cartão.</p>'
+        }
       </section>
       <section class="card">
         <header class="fin-sec-head"><h2 class="card-title">${icon('categorias')}Descrições</h2>
@@ -1838,13 +1948,37 @@ export function createFin(ctx) {
     render();
   }
 
+  // Escolha do banco: uma grade com os selos; depois abre o formulário já com o nome preenchido.
+  let bancoPick = null;
+  function openBancos(tipo, dados) {
+    bancoPick = { tipo, dados };
+    const op = (id, nome, s) => `<button type="button" class="bk-op" data-action="fin-banco-set" data-id="${id}">${s}<span>${esc(nome)}</span></button>`;
+    openModal(`<div class="modal-body fin-form fin-bancos">
+      ${modalHead(tipo === 'cartao' ? 'De qual banco é o cartão?' : 'Qual é o banco?')}
+      <input type="search" data-fin-banco-busca placeholder="Buscar banco…" autocomplete="off" aria-label="Buscar banco">
+      <div class="bk-grade">${BANCOS.map((b) => op(b[0], b[1], selo({ banco: b[0] }, 'lg'))).join('')}${op('outro', 'Outro', `<span class="bk lg bk-outro" aria-hidden="true">${icon('plus')}</span>`)}</div>
+    </div>`);
+  }
+  const bancoCampo = (x, tipo) => {
+    const b = bancoDe(x);
+    return `<div class="bk-campo"><input type="hidden" name="banco" value="${esc(x.banco || '')}">
+      ${selo(x, 'lg')}<span class="grow"><small class="muted">Banco</small><strong>${esc(b ? b[1] : x.banco === 'outro' ? 'Outro' : 'Não escolhido')}</strong></span>
+      <button type="button" class="btn ghost sm" data-action="fin-banco-trocar" data-tipo="${tipo}">${b || x.banco ? 'Trocar' : 'Escolher'}</button></div>`;
+  };
+
   function openConta(c) {
     const editing = !!c.id;
     openModal(`<form class="modal-body fin-form" data-form="fin-conta" data-id="${c.id || ''}">
       ${modalHead(editing ? 'Editar conta' : 'Nova conta')}
+      ${bancoCampo(c, 'conta')}
       <label class="field"><span>Nome</span><input name="nome" required maxlength="60" autocomplete="off" value="${esc(c.nome || '')}" placeholder="Ex.: Nubank, Dinheiro" autofocus></label>
-      ${editing ? '' : `<label class="field"><span>Saldo de hoje <em>opcional</em></span><input name="saldo" inputmode="decimal" autocomplete="off" placeholder="0,00"><small class="hint">Entra como um lançamento “Saldo inicial”.</small></label>`}
+      ${editing ? '' : `<label class="field"><span>Saldo de hoje <em>opcional</em></span><input name="saldo" inputmode="decimal" autocomplete="off" value="${esc(c.saldoDigitado || '')}" placeholder="0,00"><small class="hint">Entra como um lançamento “Saldo inicial”.</small></label>`}
       ${corField(c.cor || CORES[F().contas.length % CORES.length])}
+      <div class="row2">
+        <label class="field"><span>Meta de saldo <em>opcional</em></span><input name="meta" inputmode="decimal" autocomplete="off" value="${valorInput(c.meta)}" placeholder="0,00"></label>
+        <label class="field"><span>Até quando <em>opcional</em></span><input type="month" name="metaAte" value="${c.metaAte || ''}" placeholder="AAAA-MM"></label>
+      </div>
+      <p class="hint">Para juntar um valor nesta conta (reserva, viagem). O Resumo mostra quanto falta e quanto guardar por mês.</p>
       ${editing ? `<label class="switch-row"><input type="checkbox" name="arquivada" ${c.arquivada ? 'checked' : ''}><span class="switch" aria-hidden="true"></span><span>Arquivada <small class="muted">(some das escolhas; o histórico fica)</small></span></label>` : ''}
       ${modalFoot(editing ? 'fin-del' : '', c.id)}
     </form>`);
@@ -1853,7 +1987,9 @@ export function createFin(ctx) {
 
   function saveConta(form) {
     const f = Object.fromEntries(new FormData(form));
-    const data = { nome: f.nome.trim(), cor: f.cor || CORES[0], arquivada: f.arquivada === 'on' };
+    const meta = valorDe(f.meta);
+    const data = { nome: f.nome.trim(), cor: f.cor || CORES[0], arquivada: f.arquivada === 'on', meta: meta > 0 && meta <= 1e12 ? r2(meta) : null, metaAte: null, banco: bancoOk(f.banco) };
+    if (data.meta && mesOk(f.metaAte)) data.metaAte = f.metaAte;
     if (!data.nome) return;
     const id = form.dataset.id;
     if (id) return salvaDoc('contas', id, data);
@@ -1876,6 +2012,7 @@ export function createFin(ctx) {
     const editing = !!k.id;
     openModal(`<form class="modal-body fin-form" data-form="fin-cartao" data-id="${k.id || ''}">
       ${modalHead(editing ? 'Editar cartão' : 'Novo cartão')}
+      ${bancoCampo(k, 'cartao')}
       <label class="field"><span>Nome</span><input name="nome" required maxlength="60" autocomplete="off" value="${esc(k.nome || '')}" placeholder="Ex.: Cartão Nubank" autofocus></label>
       <div class="row2">
         <label class="field"><span>Limite</span><input name="limite" inputmode="decimal" autocomplete="off" value="${valorInput(k.limite)}" placeholder="0,00"></label>
@@ -1895,7 +2032,7 @@ export function createFin(ctx) {
   function saveCartao(form) {
     const f = Object.fromEntries(new FormData(form));
     const dia = (v, d) => Math.min(31, Math.max(1, Math.round(Number(v) || d)));
-    const data = { nome: f.nome.trim(), limite: valorDe(f.limite) || 0, contaId: f.contaId || null, fecha: dia(f.fecha, 3), venc: dia(f.venc, 10), cor: f.cor || CORES[0] };
+    const data = { nome: f.nome.trim(), limite: valorDe(f.limite) || 0, contaId: f.contaId || null, fecha: dia(f.fecha, 3), venc: dia(f.venc, 10), cor: f.cor || CORES[0], banco: bancoOk(f.banco) };
     if (!data.nome) return;
     salvaDoc('cartoes', form.dataset.id, data);
   }
@@ -2099,10 +2236,10 @@ export function createFin(ctx) {
   function faturaLista(k) {
     const todas = fatura(k, fatFiltro.ym || S.finMes);
     const fat = (fatFiltro.cat ? todas.filter((t) => catDaTx(t) === fatFiltro.cat) : todas).sort(ordemFatura());
-    const total = fatFiltro.cat ? `${brl(soma(fat))} <small class="muted">de ${brl(soma(todas))}</small>` : brl(soma(fat));
-    return `<p class="fin-big sm">${total}</p>
-      ${fat.length ? `<ul class="tx-list">${fat.map((t) => txRow(t, { data: false })).join('')}</ul>` : '<p class="muted">Nenhuma compra nesta fatura.</p>'}`;
+    return `${fatFiltro.cat ? `<p class="muted sm fin-kw-filtro">Nesta descrição: <strong>${brl(soma(fat))}</strong> de ${brl(soma(todas))}</p>` : ''}
+      ${fat.length ? `<ul class="tx-list">${fat.map((t) => txRow(t, { data: false })).join('')}</ul>` : '<p class="muted sm fin-kw-vazio">Nenhuma compra nesta fatura.</p>'}`;
   }
+  // Janela do cartão: em cima a fatura (valor, vencimento e limite), no meio os botões e embaixo as compras.
   function openFatura(k, mes) {
     if (fatFiltro.id !== k.id) fatFiltro = { id: k.id, cat: '', ym: mes || mesFatura(k) };
     else if (mes) fatFiltro.ym = mes;
@@ -2113,10 +2250,37 @@ export function createFin(ctx) {
     if (fatFiltro.cat && !por.has(fatFiltro.cat)) fatFiltro.cat = '';
     const cats = [...por.entries()].sort((a, b) => b[1] - a[1]);
     const nomeCat = (c) => (c === '-' ? 'Sem descrição' : catFin(c)?.nome || 'Sem descrição');
-    openModal(`<div class="modal-body fin-form">
-      ${modalHead(`${esc(k.nome)} · ${esc(mesCurto(ym))}`)}
-      <div class="btn-row fin-fat-topo"><button type="button" class="btn primary sm" data-action="fin-gasto-cartao" data-id="${k.id}">${icon('plus')}Adicionar gasto</button>
-        <button type="button" class="btn ghost sm" data-action="fin-assins" data-id="${k.id}">${icon('cartao')}Assinaturas</button></div>
+    const aberta = todas.filter((t) => !t.realizado);
+    const u = usado(k);
+    const lim = k.limite || 0;
+    const pct = lim ? Math.min(100, Math.round((u * 100) / lim)) : 0;
+    const venc = diaNoMes(ym, k.venc || 10);
+    const atrasou = aberta.length > 0 && venc < U.todayStr();
+    const paga = todas.length > 0 && !aberta.length;
+    const estado = !todas.length ? 'Sem compras' : paga ? 'Paga' : `${atrasou ? 'Venceu' : 'Vence'} ${diaMes(venc)} · fecha dia ${Number(k.fecha) || 3}`;
+    const id = esc(k.id);
+    openModal(`<div class="modal-body fin-form fin-kw">
+      ${modalHead(`${selo(k, 'sm')}<span>${esc(k.nome)}</span>`)}
+      <section class="fin-kw-hero">
+        <div class="fin-kw-mes">
+          <button type="button" class="icon-btn sm" data-action="fin-fatura" data-id="${id}" data-mes="${U.addMonths(ym, -1)}" aria-label="Fatura anterior">${icon('left')}</button>
+          <span>Fatura de ${esc(U.fmtMes(ym))}</span>
+          <button type="button" class="icon-btn sm" data-action="fin-fatura" data-id="${id}" data-mes="${U.addMonths(ym, 1)}" aria-label="Próxima fatura">${icon('right')}</button>
+        </div>
+        <p class="fin-kw-v">${brl(soma(todas))}</p>
+        <p class="fin-kw-e${atrasou ? ' neg' : paga ? ' pos' : ''}">${estado}</p>
+        ${
+          lim
+            ? `<div class="bar${u > lim ? ' over' : ''}" role="img" aria-label="${pct}% do limite usado"><span style="width:${pct}%"></span></div>
+        <div class="fin-kw-lim"><span><small>Usado</small><strong>${brl(u)}</strong></span><span><small>Disponível</small><strong>${brl(r2(lim - u))}</strong></span><span><small>Limite</small><strong>${brl(lim)}</strong></span></div>`
+            : ''
+        }
+      </section>
+      <div class="fin-kw-acts">
+        <button type="button" class="btn primary sm" data-action="fin-gasto-cartao" data-id="${id}">${icon('plus')}Gasto</button>
+        ${aberta.length ? `<button type="button" class="btn soft sm" data-action="fin-pagar" data-id="${id}" data-mes="${ym}">${icon('check')}Pagar</button>` : ''}
+        <button type="button" class="btn ghost sm" data-action="fin-assins" data-id="${id}">${icon('cartao')}Assinaturas</button>
+      </div>
       ${
         cats.length > 1
           ? `<label class="field"><span>Descrição</span><select data-fin-fat-cat="${k.id}"><option value="">Todas (${todas.length})</option>${cats
@@ -2221,11 +2385,15 @@ export function createFin(ctx) {
     return {
       origem: txt(d.origem, 80),
       conferir: saldo != null && Number.isFinite(Number(saldo)) ? { saldoTotal: Number(saldo) } : null,
-      contas: lista(d.contas).map((c) => ({ nome: txt(c.nome), cor: corOk(c.cor), arquivada: !!c.arquivada })).filter((c) => c.nome),
+      contas: lista(d.contas)
+        .map((c) => ({ nome: txt(c.nome), cor: corOk(c.cor), arquivada: !!c.arquivada, meta: num(c.meta) > 0 ? r2(num(c.meta)) : null, metaAte: mesOk(c.metaAte) ? c.metaAte : null, banco: bancoOk(c.banco) }))
+        .filter((c) => c.nome),
       cartoes: lista(d.cartoes)
-        .map((k) => ({ nome: txt(k.nome), limite: Math.max(0, num(k.limite)), conta: txt(k.conta), fecha: dia(k.fecha, 3), venc: dia(k.venc, 10), cor: corOk(k.cor) }))
+        .map((k) => ({ nome: txt(k.nome), limite: Math.max(0, num(k.limite)), conta: txt(k.conta), fecha: dia(k.fecha, 3), venc: dia(k.venc, 10), cor: corOk(k.cor), banco: bancoOk(k.banco) }))
         .filter((k) => k.nome),
-      categorias: lista(d.categorias).map((c) => ({ nome: txt(c.nome), grupo: GRUPOS.some(([g]) => g === c.grupo) ? c.grupo : 'variavel' })).filter((c) => c.nome),
+      categorias: lista(d.categorias)
+        .map((c) => ({ nome: txt(c.nome), grupo: GRUPOS.some(([g]) => g === c.grupo) ? c.grupo : 'variavel', limite: num(c.limite) > 0 ? r2(num(c.limite)) : null }))
+        .filter((c) => c.nome),
       clientes: lista(d.clientes).map((c) => ({ nome: txt(c.nome), notion: txt(c.notion) })).filter((c) => c.nome),
       transacoes: lista(d.transacoes).map((t) => ({
         nome: txt(t.nome), tipo: t.tipo === 'entrada' ? 'entrada' : 'saida', valor: num(t.valor), data: dataOk(t.data), venc: dataOk(t.venc),
@@ -2302,11 +2470,15 @@ export function createFin(ctx) {
       fin[k].push(d);
       ops.push({ type: 'set', col: COLS[k], id: d.id, data: d });
     };
-    data.contas.forEach((c, ordem) => add('contas', { id: novo('conta', c.nome), nome: c.nome, cor: c.cor || CORES[ordem % CORES.length], ordem, arquivada: !!c.arquivada }));
-    (data.cartoes || []).forEach((k, ordem) =>
-      add('cartoes', { id: novo('cartao', k.nome), nome: k.nome, limite: k.limite || 0, contaId: ref('conta', k.conta), fecha: k.fecha || 3, venc: k.venc || 10, cor: k.cor || CORES[0], ordem }),
+    data.contas.forEach((c, ordem) =>
+      add('contas', { id: novo('conta', c.nome), nome: c.nome, cor: c.cor || CORES[ordem % CORES.length], ordem, arquivada: !!c.arquivada, meta: c.meta || null, metaAte: (c.meta && c.metaAte) || null, banco: c.banco || null }),
     );
-    (data.categorias || []).forEach((c, ordem) => add('cats', { id: novo('cat', c.nome), nome: c.nome, grupo: c.grupo || 'variavel', ordem }));
+    (data.cartoes || []).forEach((k, ordem) =>
+      add('cartoes', { id: novo('cartao', k.nome), nome: k.nome, limite: k.limite || 0, contaId: ref('conta', k.conta), fecha: k.fecha || 3, venc: k.venc || 10, cor: k.cor || CORES[0], banco: k.banco || null, ordem }),
+    );
+    (data.categorias || []).forEach((c, ordem) =>
+      add('cats', { id: novo('cat', c.nome), nome: c.nome, grupo: c.grupo || 'variavel', ordem, limite: (c.grupo === 'fixo' || c.grupo === 'variavel') && c.limite ? c.limite : null }),
+    );
     // Clientes: liga aos que já existem (pelo nome) e cria os que faltam como finalizados.
     const cliId = new Map();
     for (const c of p.clientes) {
@@ -2479,9 +2651,39 @@ export function createFin(ctx) {
       if (await pronto()) openTransf({ data: U.todayStr() });
     },
     'fin-edit-transf': ({ id }) => openTransf(achar('transf', id) || {}),
-    'fin-new-conta': () => openConta({}),
+    'fin-new-conta': () => openBancos('conta', {}),
+    // Escolheu o banco na grade: abre o formulário (o nome já vem do banco quando está vazio ou era o do banco anterior).
+    'fin-banco-set': ({ id }) => {
+      const p = bancoPick;
+      bancoPick = null;
+      if (!p) return closeModal();
+      const b = BANCO.get(id);
+      const antes = bancoDe(p.dados);
+      const d = { ...p.dados, banco: bancoOk(id) || 'outro' };
+      const nomeDe = (x) => (p.tipo === 'cartao' ? `Cartão ${x[1]}` : x[1]);
+      if (b && (!String(d.nome || '').trim() || (antes && d.nome.trim() === nomeDe(antes)))) d.nome = nomeDe(b);
+      (p.tipo === 'cartao' ? openCartao : openConta)(d);
+    },
+    // "Trocar" dentro do formulário: guarda o que já foi digitado e volta para a grade.
+    'fin-banco-trocar': ({ tipo }, el) => {
+      const form = el.closest('form');
+      if (!form) return;
+      const f = Object.fromEntries(new FormData(form));
+      const cartao = tipo === 'cartao';
+      const base = (form.dataset.id && achar(cartao ? 'cartoes' : 'contas', form.dataset.id)) || {};
+      openBancos(
+        cartao ? 'cartao' : 'conta',
+        cartao
+          ? { ...base, nome: f.nome || '', banco: f.banco || null, limite: valorDe(f.limite) || 0, contaId: f.contaId || base.contaId, fecha: f.fecha, venc: f.venc, cor: f.cor || base.cor }
+          : { ...base, nome: f.nome || '', banco: f.banco || null, cor: f.cor || base.cor, meta: valorDe(f.meta) || null, metaAte: f.metaAte || null, arquivada: f.arquivada === 'on', saldoDigitado: f.saldo || '' },
+      );
+    },
+    'fin-graf': ({ tipo }) => {
+      S.finGraf = tipo === 'ganhos' ? 'ganhos' : 'gastos';
+      render();
+    },
     'fin-edit-conta': ({ id }) => openConta(achar('contas', id) || {}),
-    'fin-new-cartao': () => (F().contas.length ? openCartao({ contaId: F().contas[0].id }) : toast('Cadastre antes a conta que paga a fatura.')),
+    'fin-new-cartao': () => (F().contas.length ? openBancos('cartao', { contaId: F().contas[0].id }) : toast('Cadastre antes a conta que paga a fatura.')),
     'fin-edit-cartao': ({ id }) => openCartao(achar('cartoes', id) || {}),
     'fin-new-cat': () => openCat({}),
     'fin-edit-cat': ({ id }) => openCat(achar('cats', id) || {}),
@@ -2579,17 +2781,21 @@ export function createFin(ctx) {
     },
     'fin-pagar': async ({ id, mes }) => {
       const k = cartaoById(id);
+      if (!k) return;
       const ym = mes || S.finMes;
       const abertas = fatura(k, ym).filter((t) => !t.realizado);
       if (!abertas.length) return;
+      // Pago de dentro da janela do cartão: a janela volta depois da confirmação.
+      const volta = document.querySelector('#modal[open] [data-fat-lista]') ? () => openFatura(k, ym) : () => {};
       const conta = contaById(k.contaId)?.nome || 'a conta';
-      if (!(await ask(`Pagar a fatura de ${mesCurto(ym)} do ${k.nome}? ${brlReal(soma(abertas))} saem de ${conta}.`, 'Pagar fatura', false))) return;
+      if (!(await ask(`Pagar a fatura de ${mesCurto(ym)} do ${k.nome}? ${brlReal(soma(abertas))} saem de ${conta}.`, 'Pagar fatura', false))) return volta();
       // O dinheiro sai da conta que paga o cartão hoje (a das compras pode ser uma antiga).
       const pagaCom = k.contaId && contaById(k.contaId) ? k.contaId : null;
       for (const t of abertas) Object.assign(t, { realizado: true }, pagaCom ? { contaId: pagaCom } : {});
       persist(db.batch(abertas.map((t) => ({ type: 'update', col: COLS.tx, id: t.id, data: pagaCom ? { realizado: true, contaId: pagaCom } : { realizado: true } }))));
       toast('Fatura paga.');
       render();
+      volta();
     },
     'fin-del': async ({ id, col }) => {
       const k = col || 'tx';
@@ -2744,6 +2950,11 @@ export function createFin(ctx) {
       return true;
     }
     if (el.matches('[data-fin-parcelas]')) return syncTxForm(el.form), true;
+    if (el.matches('[data-fin-banco-busca]')) {
+      const q = norm(el.value.trim());
+      el.closest('.fin-bancos').querySelectorAll('.bk-op').forEach((o) => (o.hidden = !!q && !norm(o.textContent).includes(q)));
+      return true;
+    }
     return false;
   }
 

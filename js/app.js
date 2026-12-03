@@ -48,6 +48,14 @@ const DEFAULT_PROFILE = {
   dormir: '23:30',
   abrirEm: 'painel', // tela que abre quando o app começa
   navOrdem: [], // ordem das áreas no menu (vazio = padrão)
+  // Finanças: o que aparece no Resumo (Ajustes › Finanças: o que aparece).
+  finVerPrev: true, // previsão do fim do mês
+  finVerFalta: false, // "falta pagar" e "a receber" nas entradas, saídas e gráfico
+  finVerVenc: true, // vencimento na linha do cartão
+  finVerLimite: false, // barra do limite usado na linha do cartão
+  finVerContas: true, // lista de contas
+  finVerGraf: true, // gráfico de gastos e ganhos
+  finVerBalanco: true, // balanço do ano
 };
 const PALETA = ['#6366f1', '#8b5cf6', '#ec4899', '#ef4444', '#f97316', '#eab308', '#22c55e', '#14b8a6', '#0ea5e9', '#64748b'];
 const DURACOES = [15, 30, 45, 60, 90, 120, 180, 240];
@@ -72,7 +80,7 @@ const S = {
   date: U.todayStr(), // dia aberto em Hoje / Horários
   calMonth: U.todayStr().slice(0, 7),
   calSel: U.todayStr(),
-  rotinaDia: 'all',
+  rotinaDia: new Date().getDay(),
   relPeriodo: 'semana', // Relatórios: 'ontem' | 'hoje' | 'semana' | 'mes' | 'custom'
   relMes: U.todayStr().slice(0, 7),
   relDe: U.addDays(U.todayStr(), -6), // Personalizado: de… até… (a mesma data nos dois = um dia só)
@@ -725,7 +733,7 @@ function shellHTML() {
       <div class="side-user">${avatar}<div><strong>${esc(u.nome || 'Você')}</strong><small>${esc(u.email)}</small></div></div>
     </aside>
     <main class="main">
-      ${isDemo ? `<div class="demo-banner">${icon('sparkle')}<span>Modo demonstração: os dados ficam só neste navegador.</span><a href="#/ajustes">Ativar login Google</a></div>` : ''}
+      ${isDemo ? `<div class="demo-banner">${icon('sparkle')}<span>Modo demonstração: os dados ficam só neste navegador.</span><a href="#/ajustes" data-action="aj-aba" data-aba="dados">Ativar login Google</a></div>` : ''}
       <div id="view" class="view"></div>
     </main>
     <div class="tabbar-box">
@@ -1191,10 +1199,11 @@ function viewPainel() {
 
   // Clientes e listas (ex.: Cursos): ▶ ao lado de cada um para começar na hora.
   const rodando = runningTasks();
-  const startRow = ({ nome, cor, pred, attrs }) => {
+  const tempoHoje = sumReal(v, partilha());
+  const startRow = ({ nome, cor, pred, attrs, av }) => {
     const run = rodando.find(pred);
     const sec = sumTime(v.filter(pred));
-    return `<li style="--c:${cor}"><i class="dot"></i><span class="name">${esc(nome)}</span>
+    return `<li style="--c:${cor}">${av || '<i class="dot"></i>'}<span class="name">${esc(nome)}</span>
       ${
         run
           ? `<span class="st-time on" ${liveAttrs(run)}>${U.fmtRelogio(elapsed(run))}</span>
@@ -1209,7 +1218,7 @@ function viewPainel() {
       <button type="button" class="icon-btn sm" data-action="new-client" aria-label="Novo cliente" title="Novo cliente">${icon('plus')}</button></h2>
     ${
       clis.length
-        ? `<ul class="starts">${clis.map((c) => startRow({ nome: c.nome, cor: workColor(), pred: (t) => t.clienteId === c.id, attrs: `data-cli="${c.id}"` })).join('')}</ul>`
+        ? `<ul class="starts">${clis.map((c) => startRow({ nome: c.nome, cor: workColor(), pred: (t) => t.clienteId === c.id, attrs: `data-cli="${c.id}"`, av: cliAvatar(c, 'xs') })).join('')}</ul>`
         : '<p class="muted">Nenhum cliente ativo. <a href="#/clientes">Ver clientes</a></p>'
     }
   </section>`;
@@ -1234,14 +1243,17 @@ function viewPainel() {
     </div>
   </header>
   <div class="dash">
-    <section class="card hero">
+    <section class="card hero hero-g pn-hero">
       <div class="ring-wrap">${ringDia(p, atras)}<span class="ring-label">${p.pct}%</span></div>
-      <div>
-        <h2>${p.done} de ${p.total} concluídas</h2>
-        <p class="muted">${msg}</p>
+      <div class="pn-hero-b">
+        <span class="pn-hero-l">Hoje</span>
+        <h2>${p.done}<small> de ${p.total} concluída${p.total === 1 ? '' : 's'}</small></h2>
+        <p class="pn-hero-m">${msg}</p>
         ${leg ? `<p class="ring-leg">${leg}</p>` : ''}
-        ${sumReal(v, partilha()) >= 60 ? `<p class="muted sm hero-time">${icon('cronometro')}Tempo registrado hoje: <strong>${U.fmtDur(sumReal(v, partilha()))}</strong> · <a href="#/relatorios">ver relatórios</a></p>` : ''}
-        <button type="button" class="btn soft sm" data-action="dia-abrir" data-date="${today}">${icon('horarios')}Abrir o dia</button>
+      </div>
+      <div class="pn-hero-f">
+        ${tempoHoje >= 60 ? `<a class="pn-hero-t" href="#/relatorios" title="Ver relatórios">${icon('cronometro')}${U.fmtDur(tempoHoje)} hoje</a>` : '<span></span>'}
+        <button type="button" class="pn-hero-btn" data-action="dia-abrir" data-date="${today}">Abrir o dia${icon('right')}</button>
       </div>
     </section>
     <section class="card now">
@@ -1507,9 +1519,17 @@ function viewCalendario() {
   const today = U.todayStr();
 
   let cells = '';
+  // Resumo do mês (só os dias que já chegaram): quanto foi feito e quantos dias fecharam completos.
+  const m = { done: 0, tot: 0, full: 0, dias: 0 };
   for (let i = 0, d = start; i < 42; i++, d = U.addDays(d, 1)) {
     const inMonth = d.slice(0, 7) === S.calMonth;
     const p = ok ? progress(statsTasks(d)) : null;
+    if (inMonth && d <= today && p && p.total) {
+      m.done += p.done;
+      m.tot += p.total;
+      m.dias++;
+      if (p.done === p.total) m.full++;
+    }
     const cls = [
       'cal-cell',
       inMonth ? '' : 'out',
@@ -1559,16 +1579,27 @@ function viewCalendario() {
     </div>
   </header>
   <div class="cal-layout">
+    <div class="cal-col">
     <section class="card cal">
       <div class="cal-week">${[0, 1, 2, 3, 4, 5, 6].map((d) => `<span>${U.DIAS_CURTO[d]}</span>`).join('')}</div>
       <div class="cal-grid">${cells}</div>
     </section>
+    ${
+      m.tot
+        ? `<div class="cli-stats cal-stats">
+        <span><strong>${Math.round((m.done * 100) / m.tot)}%</strong>feito no mês</span>
+        <span><strong>${m.full}<small> de ${m.dias}</small></strong>dia${m.full === 1 ? '' : 's'} completo${m.full === 1 ? '' : 's'}</span>
+        <span><strong>${m.done}</strong>tarefa${m.done === 1 ? '' : 's'} feita${m.done === 1 ? '' : 's'}</span>
+      </div>`
+        : ''
+    }
+    </div>
     <section class="card day-panel" id="day-panel">
       <header class="panel-head">
         <div><p class="eyebrow">${esc(U.relativo(S.calSel))}</p><h2>${esc(U.fmtDiaLongo(S.calSel))}</h2></div>
-        <button type="button" class="btn soft sm" data-action="dia-abrir" data-date="${S.calSel}" title="Abrir a agenda do dia (ou dois cliques no dia)">${icon('horarios')}Abrir o dia</button>
       </header>
       <div class="day-acts">
+        <button type="button" class="btn soft sm" data-action="dia-abrir" data-date="${S.calSel}" title="Abrir a agenda do dia (ou dois cliques no dia)">${icon('horarios')}<span>Abrir o dia</span></button>
         <button type="button" class="btn soft sm" data-action="new-daily" data-date="${S.calSel}">${icon('plus')}<span>Tarefa</span></button>
         ${
           S.calSel === today
@@ -1579,121 +1610,177 @@ function viewCalendario() {
         }
       </div>
       ${panel}
-      <p class="muted sm">Alterações aqui valem só para este dia. A rotina semanal continua igual.</p>
+      <p class="muted sm">O que mudar aqui vale só para este dia.</p>
     </section>
   </div>`;
 }
 
-function recRow(r) {
-  const cli = cliById(r.clienteId);
-  const cat = catById(r.categoriaId);
-  return `<li class="rec" style="--c:${cat?.cor || '#94a3b8'}">
-    <button type="button" class="rec-main" data-action="edit-rec" data-id="${r.id}">
-      <span class="task-title">${esc(r.titulo)}</span>
-      <span class="task-meta">
-        ${r.horario ? `<span class="chip">${icon('horarios')}${esc(r.horario)}${r.fimAberto ? ' · sem fim' : r.duracao ? ` · ${Number(r.duracao) || 0} min` : ''}</span>` : '<span class="chip muted">Sem horário</span>'}
-        ${cli ? `<span class="chip">${icon('clientes')}${esc(cli.nome)}</span>` : ''}
-        ${itemOf(r) ? `<span class="chip">${icon('diario')}${esc(itemOf(r).nome)}</span>` : ''}
-      </span>
-    </button>
-    ${isMensal(r) ? `<span class="chip month-chip">${icon('calendario')}Todo dia ${Number(r.diaDoMes) || 1}</span>` : dayDots(r.diasDaSemana || [])}
-  </li>`;
-}
-
+// Rotina: os 7 dias em cima (abre no dia de hoje) e a lista do dia na ordem do relógio.
+const ROT_TODO = ['Todo domingo', 'Toda segunda', 'Toda terça', 'Toda quarta', 'Toda quinta', 'Toda sexta', 'Todo sábado'];
 function viewRotina() {
   const sel = S.rotinaDia;
+  const hojeD = U.weekdayOf(U.todayStr());
+  const porDia = typeof sel === 'number';
   const semanais = S.recurring.filter((r) => !isMensal(r));
   const mensais = S.recurring.filter(isMensal);
-  const count = (d) => semanais.filter((r) => (r.diasDaSemana || []).includes(d)).length;
-  const list = (sel === 'all' ? S.recurring : sel === 'mes' ? mensais : semanais.filter((r) => (r.diasDaSemana || []).includes(sel)))
-    .sort((a, b) => (isMensal(a) && isMensal(b) ? a.diaDoMes - b.diaDoMes : 0) || U.byHorarioTitulo(a, b));
+  const doDia = (d) => semanais.filter((r) => (r.diasDaSemana || []).includes(d));
+  const list = (sel === 'all' ? [...S.recurring] : sel === 'mes' ? mensais : doDia(sel)).sort(
+    (a, b) => (isMensal(a) && isMensal(b) ? a.diaDoMes - b.diaDoMes : 0) || U.byHorarioTitulo(a, b),
+  );
   const groups = [...S.categories, { id: '_sem', nome: 'Sem categoria', cor: '#94a3b8' }];
   const keyOf = (r) => (catById(r.categoriaId) ? r.categoriaId : '_sem');
-  const chip = (d, label, n) =>
-    `<button type="button" class="tab-chip${sel === d ? ' on' : ''}" data-action="rotina-dia" data-d="${d}">${label}<span>${n}</span></button>`;
+  const minDe = (rs) => rs.reduce((a, r) => a + (r.fimAberto ? 0 : Number(r.duracao) || 0), 0);
+  const durTxt = (min) => (min >= 60 ? `${Math.floor(min / 60)}h${min % 60 ? String(min % 60).padStart(2, '0') : ''}` : `${min} min`);
+
+  const linha = (r) => {
+    const cat = catById(r.categoriaId);
+    const sub = [porDia ? cat?.nome : '', cliById(r.clienteId)?.nome, itemOf(r)?.nome].filter(Boolean).map(esc).join(' · ');
+    const dur = r.fimAberto ? 'sem fim' : Number(r.duracao) ? durTxt(Number(r.duracao)) : '';
+    return `<li class="rt-row" style="--c:${cat?.cor || '#94a3b8'}">
+      <button type="button" class="rt-main" data-action="edit-rec" data-id="${r.id}">
+        <span class="rt-h">${r.horario ? `<strong>${esc(r.horario)}</strong>${dur ? `<small>${dur}</small>` : ''}` : '<small>sem hora</small>'}</span>
+        <span class="rt-b"><strong>${esc(r.titulo)}</strong>${sub ? `<small>${sub}</small>` : ''}${
+          porDia ? '' : `<span class="rt-q">${isMensal(r) ? `<span class="chip month-chip">todo dia ${Number(r.diaDoMes) || 1}</span>` : dayDots(r.diasDaSemana || [], 'sm')}</span>`
+        }</span>
+      </button>
+    </li>`;
+  };
+  const dia = (d) =>
+    `<button type="button" class="rt-d${sel === d ? ' on' : ''}${d === hojeD ? ' hoje' : ''}" data-action="rotina-dia" data-d="${d}" aria-pressed="${sel === d}" title="${ROT_TODO[d]}">
+      <small>${U.DIAS_CURTO[d]}</small><strong>${doDia(d).length}</strong></button>`;
+  const pill = (d, txt, n) =>
+    `<button type="button" class="rt-pill${sel === d ? ' on' : ''}" data-action="rotina-dia" data-d="${d}" aria-pressed="${sel === d}">${txt}<span>${n}</span></button>`;
+
+  let corpo;
+  if (!list.length) {
+    corpo = emptyState(
+      sel === 'all' ? 'Sua rotina está vazia' : sel === 'mes' ? 'Nenhuma tarefa mensal' : `Nada fixo ${ROT_TODO[sel].toLowerCase()}`,
+      'Crie tarefas que se repetem, como “Oração da manhã” todos os dias ou “Relatório” às sextas.',
+    );
+  } else if (porDia) {
+    const min = minDe(list);
+    corpo = `<section class="card rt-card">
+      <header class="rt-head"><h2>${ROT_TODO[sel]}${sel === hojeD ? '<em>hoje</em>' : ''}</h2><span>${list.length} tarefa${list.length > 1 ? 's' : ''}${min ? ` · ${durTxt(min)}` : ''}</span></header>
+      <ul class="rt-list">${list.map(linha).join('')}</ul>
+    </section>`;
+  } else {
+    corpo = groups
+      .map((cat) => {
+        const rs = list.filter((r) => keyOf(r) === cat.id);
+        if (!rs.length) return '';
+        return `<section class="card rt-card" style="--c:${cat.cor}">
+          <header class="rt-head"><h2><i class="dot"></i>${esc(cat.nome)}</h2><span>${rs.length}</span></header>
+          <ul class="rt-list">${rs.map(linha).join('')}</ul></section>`;
+      })
+      .join('');
+  }
 
   return `
   <header class="page-head">
     <div><p class="eyebrow">Tarefas fixas · ${agoraHTML()}</p><h1>Rotina</h1></div>
     <button type="button" class="btn primary" data-action="new-rec">${icon('plus')}<span>Tarefa fixa</span></button>
   </header>
-  <p class="muted intro">Estas tarefas se repetem toda semana (ou todo mês) e aparecem sozinhas na lista de cada dia. Para mudar só um dia específico, use o <a href="#/calendario">calendário</a>.</p>
-  <div class="tab-chips" role="tablist">
-    ${chip('all', 'Todas', S.recurring.length)}
-    ${U.ORDEM_SEMANA.map((d) => chip(d, U.DIAS_CURTO[d], count(d))).join('')}
-    ${chip('mes', 'Mensal', mensais.length)}
-  </div>
-  ${
-    list.length
-      ? `<div class="groups">${groups
-          .map((cat) => {
-            const rs = list.filter((r) => keyOf(r) === cat.id);
-            if (!rs.length) return '';
-            return `<section class="group card" style="--c:${cat.cor}">
-              <header class="group-head"><i class="dot"></i><h2>${esc(cat.nome)}</h2><span class="count">${rs.length}</span></header>
-              <ul class="rec-list">${rs.map(recRow).join('')}</ul></section>`;
-          })
-          .join('')}</div>`
-      : emptyState(
-          sel === 'all' ? 'Sua rotina está vazia' : sel === 'mes' ? 'Nenhuma tarefa mensal' : `Nada fixo na ${U.DIAS_CURTO[sel].toLowerCase()}`,
-          'Crie tarefas que se repetem, como “Oração da manhã” todos os dias ou “Relatório” às sextas.',
-        )
-  }`;
+  <div class="rt-week" role="group" aria-label="Dia da semana">${U.ORDEM_SEMANA.map(dia).join('')}</div>
+  <div class="rt-pills">${pill('all', 'Todas', S.recurring.length)}${pill('mes', 'Todo mês', mensais.length)}</div>
+  ${corpo}
+  <p class="muted sm rt-dica">Para mudar só um dia específico, use o <a href="#/calendario">calendário</a>.</p>`;
 }
 
+// Cor e iniciais de cada cliente, para diferenciar um do outro (saem do nome: sempre as mesmas).
+const CLI_CORES = ['#8b5cf6', '#0ea5e9', '#14b8a6', '#22c55e', '#eab308', '#f97316', '#ef4444', '#ec4899', '#6366f1', '#06b6d4'];
+const cliCor = (c) => {
+  let h = 0;
+  for (const ch of String(c?.nome || '')) h = (h * 31 + ch.codePointAt(0)) >>> 0;
+  return CLI_CORES[h % CLI_CORES.length];
+};
+const iniciaisDe = (nome) => {
+  const p = String(nome || '').trim().split(/\s+/).filter(Boolean);
+  return ((p[0]?.[0] || '?') + (p.length > 1 ? p[p.length - 1][0] : p[0]?.[1] || '')).toUpperCase();
+};
+const cliAvatar = (c, cls = '') => `<span class="cli-av${cls ? ` ${cls}` : ''}" style="--c:${cliCor(c)}" aria-hidden="true">${esc(iniciaisDe(c.nome))}</span>`;
+
+// Clientes em três prateleiras: Ativos (cartão completo, com o dia), Só financeiro e Finalizados (linhas simples).
 function viewClientes() {
   const todayTasks = visible(dayTasks(U.todayStr()) || []);
+  const rodando = new Set(runningTasks().map((t) => t.clienteId));
+  const cs = [...S.clients].sort(U.byNome);
+  const grupos = {
+    ativos: cs.filter((c) => isAtivo(c) && !c.soFinanceiro),
+    fin: cs.filter((c) => isAtivo(c) && c.soFinanceiro),
+    off: cs.filter((c) => !isAtivo(c)),
+  };
+  const ABAS = [
+    ['ativos', 'Ativos'],
+    ['fin', 'Só financeiro'],
+    ['off', 'Finalizados'],
+  ];
+  const aba = grupos[S.cliAba] ? S.cliAba : 'ativos';
 
   const card = (cli) => {
     const recs = S.recurring.filter((r) => r.clienteId === cli.id).sort(U.byHorarioTitulo);
     const tt = todayTasks.filter((t) => t.clienteId === cli.id);
     const sec = sumTime(tt);
     const servs = servicosOf(cli);
-    const podeIniciar = isAtivo(cli) && !cli.soFinanceiro;
     const pend = tt.filter((t) => !fechada(t)).length;
-    const rodando = runningTasks().some((t) => t.clienteId === cli.id);
-    const status = !isAtivo(cli)
-      ? 'Finalizado'
-      : cli.soFinanceiro
-        ? 'Só financeiro'
-        : `${rodando ? 'Rodando agora · ' : ''}${pend ? `${pend} pendente${pend > 1 ? 's' : ''} hoje` : tt.length ? 'Tudo feito hoje' : rodando ? 'nada mais hoje' : 'Nada hoje'}`;
-    return `<article class="card client-card${isAtivo(cli) ? '' : ' off'}" style="--c:${workColor()}">
-      <header>
-        <div><h3>${esc(cli.nome)}</h3>
-        <p class="muted sm">${esc(status)}${sec >= 60 ? ` · ${U.fmtDur(sec)} hoje` : ''}</p></div>
+    const on = rodando.has(cli.id);
+    const status = on ? 'Rodando agora' : pend ? `${pend} pendente${pend > 1 ? 's' : ''} hoje` : tt.length ? 'Tudo feito hoje' : 'Nada para hoje';
+    const tom = on ? 'run' : pend ? 'pend' : tt.length ? 'ok' : '';
+    return `<article class="card cl-card${on ? ' run' : ''}" style="--c:${cliCor(cli)}">
+      <header class="cli-top">
+        ${cliAvatar(cli)}
+        <div class="cli-id"><h3>${esc(cli.nome)}</h3>
+          <p class="cli-st ${tom}"><i></i>${status}${sec >= 60 ? ` · ${U.fmtDur(sec)}` : ''}</p></div>
         <button type="button" class="icon-btn sm" data-action="edit-client" data-id="${cli.id}" aria-label="Editar cliente">${icon('edit')}</button>
       </header>
       ${cli.observacoes ? `<p class="obs">${esc(cli.observacoes)}</p>` : ''}
       ${
-        cli.soFinanceiro
-          ? ''
-          : `<div class="serv-chips">${
-              servs.length ? servs.map((s) => `<span class="chip">${esc(s)}</span>`).join('') : '<span class="muted sm">Sem serviços cadastrados.</span>'
-            }${cli.pedeNome ? '<span class="chip muted">Pede o nome da pessoa</span>' : ''}</div>`
+        servs.length || cli.pedeNome
+          ? `<div class="serv-chips">${servs.map((s) => `<span class="chip">${esc(s)}</span>`).join('')}${cli.pedeNome ? '<span class="chip muted">Pede o nome</span>' : ''}</div>`
+          : ''
       }
       ${
         recs.length
-          ? `<ul class="mini">${recs
+          ? `<details class="cli-fixas"><summary>${icon('rotina')}${recs.length} tarefa${recs.length > 1 ? 's' : ''} fixa${recs.length > 1 ? 's' : ''}</summary><ul class="mini">${recs
               .map(
                 (r) => `<li><button type="button" data-action="edit-rec" data-id="${r.id}">
                 <span>${esc(r.titulo)}${r.horario ? ` <small>${esc(r.horario)}</small>` : ''}</span>${isMensal(r) ? `<small class="muted">todo dia ${Number(r.diaDoMes) || 1}</small>` : dayDots(r.diasDaSemana || [], 'sm')}</button></li>`,
               )
-              .join('')}</ul>`
+              .join('')}</ul></details>`
           : ''
       }
-      <footer>
-        ${podeIniciar ? `<button type="button" class="btn primary sm" data-action="start-pick" data-cli="${cli.id}">${icon('play')}Iniciar</button>` : ''}
-        ${podeIniciar ? `<button type="button" class="btn ghost sm" data-action="new-daily" data-date="${U.todayStr()}" data-cat="${workCatId() || ''}" data-cli="${cli.id}">${icon('plus')}Tarefa</button>` : ''}
+      <footer class="cli-acts">
+        <button type="button" class="btn primary sm" data-action="start-pick" data-cli="${cli.id}">${icon('play')}Iniciar</button>
+        <button type="button" class="btn ghost sm" data-action="new-daily" data-date="${U.todayStr()}" data-cat="${workCatId() || ''}" data-cli="${cli.id}">${icon('plus')}Tarefa</button>
         <button type="button" class="btn ghost sm" data-action="client-history" data-id="${cli.id}">${icon('nota')}Histórico</button>
       </footer>
     </article>`;
   };
+  const linha = (cli) => `<li class="cli-row${isAtivo(cli) ? '' : ' off'}">
+      ${cliAvatar(cli, 'sm')}
+      <button type="button" class="cli-row-main" data-action="edit-client" data-id="${cli.id}" title="Editar cliente">
+        <strong>${esc(cli.nome)}</strong>${cli.observacoes ? `<small>${esc(cli.observacoes)}</small>` : ''}</button>
+      <button type="button" class="icon-btn sm" data-action="client-history" data-id="${cli.id}" aria-label="Histórico" title="Histórico">${icon('nota')}</button>
+    </li>`;
 
-  const cs = [...S.clients].sort(U.byNome);
-  const ativos = cs.filter((c) => isAtivo(c) && !c.soFinanceiro);
-  const fin = cs.filter((c) => isAtivo(c) && c.soFinanceiro);
-  const off = cs.filter((c) => !isAtivo(c));
-  const grid = (arr) => `<div class="client-grid">${arr.map(card).join('')}</div>`;
+  const comHoje = grupos.ativos.filter((c) => todayTasks.some((t) => t.clienteId === c.id && !fechada(t))).length;
+  const secHoje = sumTime(todayTasks.filter((t) => t.clienteId));
+  const corpo = () => {
+    const lista = grupos[aba];
+    if (aba === 'ativos') {
+      if (!lista.length) return '<p class="muted cli-vazio">Nenhum cliente ativo.</p>';
+      return `<div class="cli-stats">
+          <span><strong>${lista.length}</strong>ativo${lista.length > 1 ? 's' : ''}</span>
+          <span><strong>${comHoje}</strong>com tarefa hoje</span>
+          <span><strong>${secHoje >= 60 ? U.fmtDur(secHoje) : '0min'}</strong>trabalhado hoje</span>
+        </div>
+        <div class="client-grid">${lista.map(card).join('')}</div>`;
+    }
+    if (!lista.length) return `<p class="muted cli-vazio">${aba === 'fin' ? 'Nenhum cliente só financeiro.' : 'Nenhum cliente finalizado.'}</p>`;
+    return `<section class="card cli-lista">
+        <p class="hint">${aba === 'fin' ? 'Só entram nas Finanças: não aparecem no ▶ nem nas tarefas.' : 'Trabalhos encerrados. O histórico continua guardado.'}</p>
+        <ul>${lista.map(linha).join('')}</ul>
+      </section>`;
+  };
 
   return `
   <header class="page-head">
@@ -1702,9 +1789,11 @@ function viewClientes() {
   </header>
   ${
     cs.length
-      ? `${ativos.length ? grid(ativos) : '<p class="muted">Nenhum cliente ativo.</p>'}
-        ${fin.length ? `<h2 class="section-title">Só financeiro <span class="count">${fin.length}</span></h2>${grid(fin)}` : ''}
-        ${off.length ? `<details class="off-clients"><summary>Finalizados <span class="count">${off.length}</span></summary>${grid(off)}</details>` : ''}`
+      ? `<nav class="seg-tabs" aria-label="Tipo de cliente">${ABAS.map(
+          ([id, l]) =>
+            `<button type="button" class="seg-tab${aba === id ? ' on' : ''}" data-action="cli-aba" data-aba="${id}" aria-pressed="${aba === id}">${l}<span>${grupos[id].length}</span></button>`,
+        ).join('')}</nav>
+        ${corpo()}`
       : emptyState('Nenhum cliente ainda', 'Cadastre seus clientes e os serviços que você faz para cada um. Depois é só dar ▶ no Painel.')
   }`;
 }
@@ -1718,9 +1807,8 @@ function viewCategorias() {
       return `<li class="cat-row" style="--c:${c.cor}">
         <span class="swatch"></span>
         <div class="cat-info"><strong>${esc(c.nome)}</strong>
-          <small class="muted">${nRec} tarefa${nRec === 1 ? '' : 's'} fixa${nRec === 1 ? '' : 's'}${isWork(c.id) ? ` · ${nCli} cliente${nCli === 1 ? '' : 's'}` : ''}${
-            itensOf(c).length ? ` · lista: ${esc(itensOf(c).map((i) => i.nome).join(', '))}` : ''
-          }</small></div>
+          <small class="muted">${nRec} tarefa${nRec === 1 ? '' : 's'} fixa${nRec === 1 ? '' : 's'}${isWork(c.id) ? ` · ${nCli} cliente${nCli === 1 ? '' : 's'}` : ''}</small>
+          ${itensOf(c).length ? `<span class="serv-chips cat-itens">${itensOf(c).map((i) => `<span class="chip">${esc(i.nome)}</span>`).join('')}</span>` : ''}</div>
         <div class="row-actions">
           <button type="button" class="icon-btn sm" data-action="cat-move" data-id="${c.id}" data-n="-1" aria-label="Mover para cima" ${i === 0 ? 'disabled' : ''}>${icon('up')}</button>
           <button type="button" class="icon-btn sm" data-action="cat-move" data-id="${c.id}" data-n="1" aria-label="Mover para baixo" ${i === lista.length - 1 ? 'disabled' : ''}>${icon('down')}</button>
@@ -1734,7 +1822,7 @@ function viewCategorias() {
     <div><p class="eyebrow">Cadastros · ${agoraHTML()}</p><h1>Categorias</h1></div>
     <button type="button" class="btn primary" data-action="new-cat">${icon('plus')}<span>Categoria</span></button>
   </header>
-  <p class="muted intro">A ordem aqui é a ordem em que as categorias aparecem na lista do dia. Uma categoria pode ter a própria lista (ex.: Cursos → Inglês, Fotografia), que ganha o ▶ no Painel.</p>
+  <p class="muted sm intro">A ordem daqui é a ordem da lista do dia.</p>
   ${rows ? `<ul class="card cat-list">${rows}</ul>` : emptyState('Nenhuma categoria', 'Crie categorias como Religião, Relacionamento, Trabalho e Saúde.')}
   ${catsExcluidasHTML()}`;
 }
@@ -1757,6 +1845,35 @@ function catsExcluidasHTML() {
   </details>`;
 }
 
+// Ajustes › Finanças: o que aparece no Resumo. Menos coisa marcada, tela mais limpa (nada é apagado).
+const FIN_VER = [
+  ['finVerPrev', 'Previsão do fim do mês', 'quanto deve sobrar, ao lado do saldo'],
+  ['finVerFalta', 'Quanto falta pagar e receber', 'o aviso nas entradas, saídas e no gráfico'],
+  ['finVerVenc', 'Vencimento do cartão', 'a data na linha de cada cartão'],
+  ['finVerLimite', 'Limite usado do cartão', 'a barra com o quanto já foi usado'],
+  ['finVerContas', 'Lista de contas', 'o saldo de cada conta'],
+  ['finVerGraf', 'Gráfico de gastos e ganhos', 'por descrição e por cliente'],
+  ['finVerBalanco', 'Balanço do ano', 'entradas, saídas e saldo de cada mês'],
+];
+function finVerCard() {
+  const p = S.profile;
+  return `<section class="card set-fin">
+      <h2 class="card-title">${icon('financas')}Finanças: o que aparece</h2>
+      <p class="hint">Desmarque o que não quer ver no Resumo. Nada é apagado, só sai da tela.</p>
+      <div class="setting-rows">${FIN_VER.map(
+        ([k, t, d]) => `<label class="switch-row"><input type="checkbox" name="${k}" ${p[k] ? 'checked' : ''}><span class="switch" aria-hidden="true"></span>
+        <span>${t}<small class="muted">${d}</small></span></label>`,
+      ).join('')}</div>
+    </section>`;
+}
+
+const AJ_ABAS = [
+  ['geral', 'Geral'],
+  ['dia', 'Dia'],
+  ['fin', 'Finanças'],
+  ['avisos', 'Avisos'],
+  ['dados', 'Dados'],
+];
 function viewAjustes() {
   const p = S.profile;
   const u = S.user;
@@ -1767,9 +1884,10 @@ function viewAjustes() {
   const tema = (val, label) =>
     `<label class="seg-opt"><input type="radio" name="tema" value="${val}" ${p.tema === val ? 'checked' : ''}><span>${label}</span></label>`;
 
-  return `
-  <header class="page-head"><div><p class="eyebrow">Sua conta · ${agoraHTML()}</p><h1>Ajustes</h1></div></header>
-  <div class="settings" data-settings>
+  // Em abas, para não virar uma página comprida: cada aba mostra só os seus cartões.
+  const aba = AJ_ABAS.some(([k]) => k === S.ajAba) ? S.ajAba : 'geral';
+  const grupos = {
+    geral: () => `
     <section class="card">
       <h2 class="card-title">Perfil</h2>
       <div class="profile">
@@ -1788,7 +1906,6 @@ function viewAjustes() {
           .map((n) => `<option value="${n.id}" ${n.id === inicioRoute() ? 'selected' : ''}>${esc(n.label)}</option>`)
           .join('')}</select></label>
       <button type="button" class="btn soft" data-action="nav-ordem">${icon('filtro')}Ordem das áreas</button>
-      <p class="hint">A agenda do dia abre pelo botão “Abrir o dia” (no Painel e no Calendário).</p>
     </section>
 
     <section class="card">
@@ -1796,8 +1913,10 @@ function viewAjustes() {
       <div class="seg">${tema('auto', 'Automático')}${tema('claro', 'Claro')}${tema('escuro', 'Escuro')}</div>
     </section>
 
+`,
+    dia: () => `
     <section class="card">
-      <h2 class="card-title">Agenda do dia (Hoje)</h2>
+      <h2 class="card-title">${icon('calendario')}Agenda do dia</h2>
       <div class="row2">
         <label class="field"><span>Dia começa às</span><select name="agendaInicio">${hourOpts(0, 22, p.agendaInicio)}</select></label>
         <label class="field"><span>Dia termina às</span><select name="agendaFim">${hourOpts(1, 24, p.agendaFim)}</select></label>
@@ -1807,16 +1926,18 @@ function viewAjustes() {
     </section>
 
     <section class="card">
-      <h2 class="card-title">${icon('horarios')}Seu dia (Relatórios)</h2>
+      <h2 class="card-title">${icon('horarios')}Seu dia</h2>
       <div class="row2">
         <label class="field"><span>Acordo às</span><input type="time" name="acordar" value="${esc(p.acordar)}"></label>
         <label class="field"><span>Durmo às</span><input type="time" name="dormir" value="${esc(p.dormir)}"></label>
       </div>
-      <p class="hint">O sono não entra na conta. Do horário de acordar até a primeira tarefa aparece como "Acordou → 1ª tarefa"; os buracos entre uma tarefa e outra, como "Pausa entre tarefas"; e da última tarefa até dormir, como lazer.</p>
+      <p class="hint">Usado no cartão “Seu dia” dos Relatórios. O sono não entra na conta.</p>
     </section>
 
-    ${notifCard()}
-
+`,
+    fin: () => finVerCard(),
+    avisos: () => notifCard(),
+    dados: () => `
     ${importCard()}
 
     <section class="card">
@@ -1824,7 +1945,6 @@ function viewAjustes() {
       ${S.installEvt ? `<button type="button" class="btn primary" data-action="install">Instalar app</button>` : ''}
       <p class="muted sm"><strong>Android (Chrome):</strong> menu ⋮ › <em>Instalar app</em> ou <em>Adicionar à tela inicial</em>.</p>
       <p class="muted sm"><strong>iPhone (Safari):</strong> botão Compartilhar › <em>Adicionar à Tela de Início</em>.</p>
-      <p class="muted sm">O app abre em tela cheia, como um aplicativo, e funciona mesmo sem internet.</p>
     </section>
 
     ${
@@ -1839,8 +1959,15 @@ function viewAjustes() {
 
     <section class="card">
       <button type="button" class="btn ghost danger-text" data-action="logout">${icon('logout')}Sair da conta</button>
-    </section>
-  </div>`;
+    </section>`,
+  };
+
+  return `
+  <header class="page-head"><div><p class="eyebrow">Sua conta · ${agoraHTML()}</p><h1>Ajustes</h1></div></header>
+  <nav class="seg-tabs aj-tabs" aria-label="Seções dos ajustes">${AJ_ABAS.map(
+    ([k, t]) => `<button type="button" class="seg-tab${k === aba ? ' on' : ''}" data-action="aj-aba" data-aba="${k}">${t}</button>`,
+  ).join('')}</nav>
+  <div class="settings" data-settings>${grupos[aba]()}</div>`;
 }
 
 // ---------------------------------------------------------------------------
@@ -2729,7 +2856,7 @@ const tipOf = (x) => `${x.label}: ${U.fmtDur(x.sec)} (${pctTxt(x.pct)})`;
 // Pizza em anel (SVG), com o total no meio. Passar o mouse numa fatia ou na legenda mostra o valor dela.
 function donutHTML(id, items, total, clica = false) {
   const R = 80;
-  const r = 50;
+  const r = 57;
   const C = 100;
   const pt = (rad, a) => `${(C + rad * Math.sin(a)).toFixed(2)} ${(C - rad * Math.cos(a)).toFixed(2)}`;
   let a0 = 0;
@@ -2755,7 +2882,8 @@ function donutHTML(id, items, total, clica = false) {
         <span class="sw" style="background:${esc(x.cor)}"></span>
         <span class="name">${esc(x.label)}</span>
         <span class="val">${U.fmtDur(x.sec)}</span>
-        <span class="pct">${pctTxt(x.pct)}</span>
+        <span class="pct">${pctTxt(x.pct)}</span>${clica ? `<span class="go">${x.key !== '_outros' ? icon('right') : ''}</span>` : ''}
+        <i class="lg-bar" style="--w:${(Math.max(0, Math.min(100, Number(x.pct) || 0)) / 100).toFixed(3)};--c:${esc(x.cor)}"></i>
       </li>`,
     )
     .join('');
@@ -2773,7 +2901,7 @@ function viewRelatorios() {
   const { from, to, label } = relRange();
   const mes = S.relPeriodo === 'mes';
   const chip = (p, txt) =>
-    `<button type="button" class="tab-chip${S.relPeriodo === p ? ' on' : ''}" data-action="rel-periodo" data-p="${p}">${txt}</button>`;
+    `<button type="button" class="seg-tab${S.relPeriodo === p ? ' on' : ''}" data-action="rel-periodo" data-p="${p}">${txt}</button>`;
   const head = `
   <header class="page-head">
     <div class="daynav">
@@ -2782,7 +2910,7 @@ function viewRelatorios() {
       ${mes && S.relMes < today.slice(0, 7) ? `<button type="button" class="icon-btn" data-action="rel-mes" data-n="1" aria-label="Próximo mês">${icon('right')}</button>` : ''}
     </div>
   </header>
-  <div class="tab-chips" role="tablist">${chip('ontem', 'Ontem')}${chip('hoje', 'Hoje')}${chip('semana', '7 dias')}${chip('mes', 'Mês')}${chip('custom', 'Personalizado')}</div>
+  <nav class="seg-tabs rel-per" aria-label="Período">${chip('ontem', 'Ontem')}${chip('hoje', 'Hoje')}${chip('semana', '7 dias')}${chip('mes', 'Mês')}${chip('custom', 'Outro')}</nav>
   ${
     S.relPeriodo === 'custom'
       ? `<div class="card rel-datas">
@@ -2849,22 +2977,12 @@ function viewRelatorios() {
   const dias = porDia.filter((x) => x.d <= today).length || 1;
   const comTempo = porDia.filter((x) => x.sec >= 60).length;
   const feitas = timed.filter((t) => t.concluido).length;
-  const tiles = [
-    [U.fmtDur(total), 'tempo registrado'],
-    from === to ? null : [U.fmtDur(total / dias), `média por dia · ${comTempo} de ${dias} dia${dias === 1 ? '' : 's'} com tempo`],
-    [`${feitas} de ${timed.length}`, `tarefa${timed.length === 1 ? '' : 's'} cronometrada${timed.length === 1 ? '' : 's'} concluída${feitas === 1 ? '' : 's'}`],
-    wid ? [pctTxt((workTotal * 100) / total), `do tempo em ${wnome} · ${U.fmtDur(workTotal)}`] : null,
-    naoFeitas.length ? [perdido >= 60 ? U.fmtDur(perdido) : naoFeitas.length, perdido >= 60 ? `desperdiçado · ${naoFeitas.length} não feita${naoFeitas.length > 1 ? 's' : ''}` : `não feita${naoFeitas.length > 1 ? 's' : ''}`, 'nf'] : null,
-  ].filter(Boolean);
-
   // Barras por dia (7 dias ou mês)
   let barras = '';
   if (from !== to) {
     const longo = porDia.length > 7;
     const max = Math.max(...porDia.map((x) => x.sec), 1);
-    barras = `<section class="card rel-card">
-      <h2 class="card-title">${icon('calendario')}Tempo por dia</h2>
-      <div class="day-bars${longo ? ' mes' : ''}">
+    barras = `<div class="day-bars${longo ? ' mes' : ''}">
         ${porDia
           .map((x) => {
             const dnum = Number(x.d.slice(8));
@@ -2877,14 +2995,28 @@ function viewRelatorios() {
           })
           .join('')}
       </div>
-      <p class="muted sm">Maior dia: <strong>${U.fmtDur(max)}</strong>. Toque numa barra para abrir o dia.</p>
-    </section>`;
+      <p class="rel-hero-d">Maior dia: <strong>${U.fmtDur(max)}</strong> · toque numa barra para abrir o dia</p>`;
   }
+
+  // Em cima: um número grande (o tempo do período) com as barras dos dias; embaixo, três números pequenos.
+  const hero = `<section class="hero-g rel-hero">
+      <span class="rel-hero-l">Tempo registrado</span>
+      <strong class="rel-hero-v">${U.fmtDur(total)}</strong>
+      ${from === to ? '' : `<p class="rel-hero-s">Média de <strong>${U.fmtDur(total / dias)}</strong> por dia · ${comTempo} de ${dias} dia${dias === 1 ? '' : 's'} com tempo</p>`}
+      ${barras}
+    </section>`;
+  const kpi = (v, l, w, cls = '') =>
+    `<div class="rel-kpi${cls}"><strong>${v}</strong><span>${l}</span>${w == null ? '' : `<i class="rel-kpi-bar"><b style="--w:${Math.max(0, Math.min(1, w || 0)).toFixed(3)}"></b></i>`}</div>`;
+  const kpis = [
+    kpi(`${feitas}<small> de ${timed.length}</small>`, `concluída${feitas === 1 ? '' : 's'}`, timed.length ? feitas / timed.length : 0),
+    wid ? kpi(pctTxt((workTotal * 100) / total), `em ${wnome}`, workTotal / total) : '',
+    naoFeitas.length ? kpi(perdido >= 60 ? U.fmtDur(perdido) : naoFeitas.length, perdido >= 60 ? 'desperdiçado' : `não feita${naoFeitas.length > 1 ? 's' : ''}`, null, ' nf') : '',
+  ].join('');
 
   const cliCard = !wid
     ? ''
     : `<section class="card rel-card">
-      <h2 class="card-title">${icon('clientes')}Por cliente <small class="muted">(${wnome} · toque para ver os dias)</small></h2>
+      <h2 class="card-title">${icon('clientes')}Por cliente<small class="muted">${wnome}</small></h2>
       ${
         workTotal >= 60
           ? donutHTML('cli', slices(clis, workTotal), workTotal, true) +
@@ -2916,7 +3048,8 @@ function viewRelatorios() {
     .join('');
 
   return `${head}
-  <div class="rel-tiles">${tiles.map(([v, l, c]) => `<div class="card rel-tile${c ? ` ${c}` : ''}"><strong>${v}</strong><span>${l}</span></div>`).join('')}</div>
+  ${hero}
+  <div class="rel-kpis">${kpis}</div>
   <div class="rel-grid">
     <section class="card rel-card">
       <h2 class="card-title">${icon('categorias')}Por categoria</h2>
@@ -2926,8 +3059,7 @@ function viewRelatorios() {
     ${listaCards}
     ${nfCard}
     ${seuDiaCard(from, to)}
-  </div>
-  ${barras}`;
+  </div>`;
 }
 
 // Número em cima da barra: "4h30" (7 dias) ou "4,5" horas (mês, barras finas).
@@ -3757,7 +3889,7 @@ function viewAcessos() {
     .join('');
   return `
   <header class="page-head"><div><p class="eyebrow">Administração · ${agoraHTML()}</p><h1>Acessos</h1></div></header>
-  <p class="muted intro">Só os e-mails desta lista conseguem entrar no app. Cada pessoa usa o app inteiro (rotina, clientes, cursos, finanças, relatórios...), começando do zero e vendo apenas os próprios dados. Esta lista fica guardada no Firebase e não aparece no GitHub.</p>
+  <p class="muted sm intro">Só os e-mails desta lista entram no app. Cada pessoa vê apenas os próprios dados.</p>
   <form class="card acc-form" data-form="acesso">
     <label class="field"><span>Liberar novo e-mail (conta Google)</span>
       <input type="email" name="email" required placeholder="nome@gmail.com" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
@@ -4063,7 +4195,7 @@ function avisoFields(t) {
     <label class="switch-row"><input type="checkbox" name="aviso" ${on ? 'checked' : ''}><span class="switch" aria-hidden="true"></span>
       <span>${icon('sino')}Avisar</span></label>
     <select name="avisoAntes" aria-label="Quando avisar">${AVISOS.map(([m, l]) => `<option value="${m}" ${m === min ? 'selected' : ''}>${l}</option>`).join('')}</select>
-    ${S.profile.notifTarefas ? '' : '<p class="hint">Os avisos de tarefas estão desligados nos <a href="#/ajustes">Ajustes</a>.</p>'}
+    ${S.profile.notifTarefas ? '' : '<p class="hint">Os avisos de tarefas estão desligados nos <a href="#/ajustes" data-action="aj-aba" data-aba="avisos">Ajustes</a>.</p>'}
   </div>`;
 }
 
@@ -5411,6 +5543,14 @@ const ACTIONS = {
   },
 
   'new-client': () => openClientForm({}),
+  'aj-aba': ({ aba }) => {
+    S.ajAba = AJ_ABAS.some(([k]) => k === aba) ? aba : 'geral';
+    if (currentRoute() === 'ajustes') render();
+  },
+  'cli-aba': ({ aba }) => {
+    S.cliAba = ['ativos', 'fin', 'off'].includes(aba) ? aba : 'ativos';
+    render();
+  },
   'edit-client': ({ id }) => openClientForm(cliById(id) || {}),
   'delete-client': async ({ id }) => {
     const c = cliById(id);

@@ -456,6 +456,14 @@ export function createNotas(ctx) {
   };
   const criadaTxt = (e) => (Number(e.criadoEm) > 0 ? dataTxt(e.criadoEm) : dataTxt(U.parseYmd(dataDe(e)).getTime()));
 
+  // Cada grupo ganha uma cor (sai do nome: sempre a mesma), para as pastas não ficarem todas iguais.
+  const CORES_GRUPO = ['#8b5cf6', '#0ea5e9', '#14b8a6', '#22c55e', '#eab308', '#f97316', '#ef4444', '#ec4899', '#6366f1', '#06b6d4'];
+  const corGrupo = (nome) => {
+    let h = 0;
+    for (const ch of String(nome || '')) h = (h * 31 + ch.codePointAt(0)) >>> 0;
+    return CORES_GRUPO[h % CORES_GRUPO.length];
+  };
+
   function itemHTML(e, { grupo = false } = {}) {
     const q = (S.journalBusca || '').trim().toLowerCase();
     const txt = (e.texto || '').trim();
@@ -477,8 +485,8 @@ export function createNotas(ctx) {
       ${sel ? `<span class="journal-check" aria-hidden="true">${marcada ? icon('check') : ''}</span>` : ''}
       <span class="journal-corpo">
         <span class="journal-tit">${esc(tituloDe(e))}</span>
-        <span class="journal-date"><span class="journal-criada" title="Data em que a anotação foi criada">${icon('calendario')}Criada em ${esc(criadaTxt(e))}${/^(Hoje|Ontem)$/.test(rel) ? ` · ${rel}` : ''}</span>${n ? ` · ${icon('clipe')}${n}` : ''}${g ? ` · ${icon('pasta')}${esc(g.nome)}` : ''}</span>
         ${trecho ? `<span class="journal-snippet">${esc(trecho)}</span>` : ''}
+        <span class="journal-date"><span class="journal-criada" title="Data em que a anotação foi criada">${/^(Hoje|Ontem)$/.test(rel) ? rel : esc(criadaTxt(e))}</span>${n ? ` · ${icon('clipe')}${n}` : ''}${g ? ` · ${icon('pasta')}${esc(g.nome)}` : ''}</span>
       </span></button></li>`;
   }
   const listaHTML = (lista, opt) => lista.map((e) => itemHTML(e, opt)).join('');
@@ -527,11 +535,10 @@ export function createNotas(ctx) {
           .map((x) => {
             const n = todas.filter((e) => grupoIdDe(e) === x.id).length;
             const criado = Number(x.criadoEm) > 0 ? dataTxt(x.criadoEm) : '';
-            return `<li><button type="button" class="grupo" data-action="grupo-open" data-id="${esc(x.id)}" data-drop-grupo="${esc(x.id)}">
-              <span class="grupo-topo"><span class="grupo-ic">${icon('pasta')}</span><span class="grupo-n">${n}</span></span>
+            return `<li><button type="button" class="grupo" style="--c:${corGrupo(x.nome)}" data-action="grupo-open" data-id="${esc(x.id)}" data-drop-grupo="${esc(x.id)}"${criado ? ` title="Criado em ${esc(criado)}"` : ''}>
+              <span class="grupo-ic">${icon('pasta')}</span>
               <span class="grupo-nome">${esc(x.nome)}</span>
-              <span class="grupo-info">${plural(n, 'anotação', 'anotações')}</span>
-              ${criado ? `<span class="grupo-data" title="Data em que o grupo foi criado">${icon('calendario')}Criado em ${criado}</span>` : ''}</button></li>`;
+              <span class="grupo-info">${n ? plural(n, 'anotação', 'anotações') : 'Vazio'}</span></button></li>`;
           })
           .join('')}
       </ul>
