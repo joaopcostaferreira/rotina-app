@@ -5524,3 +5524,59 @@ button.kpi:hover { border-color: var(--border); }
 @media (max-width: 899px) {
   #toast { bottom: calc(var(--tabbar) + env(safe-area-inset-bottom) + 36px); }
 }
+
+/* ==========================================================================
+   v49: limite por descrição (Gastos do mês) e Vencimentos
+   ========================================================================== */
+
+/* Barra do limite: ocupa a linha de baixo da descrição, do nome até a porcentagem. */
+.fin-ganhos-lista li > .fin-g-lim {
+  grid-column: 2 / -1;
+  display: grid;
+  gap: 3px;
+  margin-top: -3px;
+  padding: 0 0 8px;
+  font-weight: 400;
+}
+.fin-g-bar {
+  position: relative;
+  display: block;
+  height: 4px;
+  border-radius: 99px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.fin-g-bar i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: inherit;
+  background: var(--pos);
+}
+.fin-g-lim small,
+.fin-ganhos-lista li.on > .fin-g-lim small {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.3;
+}
+.fin-g-lim.perto .fin-g-bar i { background: #f59e0b; }
+.fin-g-lim.over .fin-g-bar i { background: var(--neg); }
+.fin-g-lim.over small,
+.fin-ganhos-lista li.on > .fin-g-lim.over small { color: var(--neg); }
+
+/* Limite na lista de descrições (aba Contas). */
+.fin-lim-t { margin-right: 8px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+/* Vencimentos: atrasados, hoje e próximos dias. */
+.fin-venc .fin-sec-head { margin-bottom: 2px; }
+.fin-venc .tx-list { margin-top: 6px; }
+.fin-venc .tx-dia.atras { color: var(--neg); }
+.fin-venc-mais { margin-top: 6px; }
+.fin-venc > p strong { white-space: nowrap; }
+
+/* Balanço mensal: o valor não quebra entre "R$" e o número; em tela de 320 px a coluna do saldo fica mais larga. */
+.fluxo-row > span strong,
+.fluxo-row small { white-space: nowrap; }
+@media (max-width: 359px) {
+  .fluxo-row { grid-template-columns: 40px minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.3fr); gap: 4px; font-size: 11.5px; }
+}

@@ -88,6 +88,7 @@ export function createFin(ctx) {
           e.data = txt(e.data);
           if (e.abat != null) e.abat = objs(e.abat);
         }
+        for (const c of cats) c.limite = Number(c.limite) > 0 ? Number(c.limite) : null;
         for (const k of cartoes) {
           k.fecha = Number(k.fecha) || 0;
           k.venc = Number(k.venc) || 0;
@@ -423,6 +424,7 @@ export function createFin(ctx) {
           <div class="fin-kpis duo">${kpi('in', 'receitas', 'Entradas', ent, 'falta receber')}${kpi('out', 'despesas', 'Saídas', sai, 'falta pagar')}</div>
           <ul class="fin-contas">${contas.map(linhaConta).join('')}</ul>
         </section>
+        ${vencHTML()}
         ${F().cartoes.length ? `<section class="card fin-cartoes"><h2 class="card-title">${icon('cartao')}Cartões</h2>${F().cartoes.map(cartaoCard).join('')}</section>` : ''}
       </div>
 
@@ -439,6 +441,74 @@ export function createFin(ctx) {
 
       ${fluxoHTML()}
     </div>`;
+  }
+
+  // ---------- Vencimentos: o que está atrasado e o que vence nos próximos dias ----------
+  // Só no mês atual. Lançamento de conta ainda não pago/recebido e fatura de cartão em aberto (uma linha por fatura).
+  // Na tela: os atrasados mais recentes (até VENC_ATRAS) e os próximos (até VENC_MAX); o resto fica no Extrato.
+  const VENC_DIAS = 7;
+  const VENC_MAX = 8;
+  const VENC_ATRAS = 4;
+  function vencHTML() {
+    const hoje = U.todayStr();
+    if (S.finMes !== hoje.slice(0, 7)) return '';
+    const ate = U.addDays(hoje, VENC_DIAS);
+    const itens = [];
+    for (const t of F().tx) {
+      if (t.realizado || t.cartaoId || !t.contaId || !t.data || t.data > ate || ehSaldoIni(t)) continue;
+      itens.push({ data: t.data, valor: sinal(t) * t.valor, html: txRow(t) });
+    }
+    for (const k of F().cartoes) {
+      const porMes = new Map();
+      for (const t of doCartao(k.id)) {
+        if (t.realizado || t.tipo !== 'saida' || !/^\d{4}-\d{2}/.test(t.data || '')) continue;
+        const ym = t.data.slice(0, 7);
+        porMes.set(ym, [...(porMes.get(ym) || []), t]);
+      }
+      for (const [ym, ts] of porMes) {
+        const venc = diaNoMes(ym, k.venc || 10);
+        if (venc > ate) continue;
+        itens.push({
+          data: venc,
+          valor: -soma(ts),
+          html: `<li class="tx prev" style="--c:${k.cor || '#8b5cf6'}">
+            <button type="button" class="tx-check" data-action="fin-pagar" data-id="${esc(k.id)}" data-mes="${ym}" aria-label="Pagar fatura" title="Pagar fatura">${icon('check')}</button>
+            <button type="button" class="tx-main" data-action="fin-fatura" data-id="${esc(k.id)}" data-mes="${ym}">
+              <span class="tx-nome">Fatura ${esc(k.nome)}</span>
+              <span class="tx-meta">${diaMes(venc)} · ${ts.length} compra${ts.length === 1 ? '' : 's'} · ${esc(mesCurto(ym))}</span>
+            </button>
+            <span class="tx-val out">−${brl(soma(ts))}</span></li>`,
+        });
+      }
+    }
+    if (!itens.length) return '';
+    itens.sort((a, b) => a.data.localeCompare(b.data));
+    const total = (l) => r2(l.reduce((s, x) => s + x.valor, 0));
+    const pagar = -total(itens.filter((x) => x.valor < 0));
+    const receber = total(itens.filter((x) => x.valor > 0));
+    const atras = itens.filter((x) => x.data < hoje);
+    const nAtras = atras.length;
+    const visAtras = atras.slice(-VENC_ATRAS);
+    const vis = itens.filter((x) => x.data >= hoje).slice(0, VENC_MAX);
+    const resto = itens.length - visAtras.length - vis.length;
+    const bloco = (rot, l, cls = '', todos = l) =>
+      l.length ? `<li class="tx-dia${cls}"><span>${rot}</span><span>${comSinal(total(todos))}</span></li>${l.map((x) => x.html).join('')}` : '';
+    return `<section class="card fin-venc">
+      <header class="fin-sec-head"><h2 class="card-title">${icon('sino')}Vencimentos</h2><span class="muted sm">até ${diaMes(ate)}</span></header>
+      <p class="muted sm">${[
+        pagar > 0.004 ? `A pagar <strong>${brl(pagar)}</strong>` : '',
+        receber > 0.004 ? `${pagar > 0.004 ? 'a' : 'A'} receber <strong class="pos">${brl(receber)}</strong>` : '',
+        nAtras ? `<strong class="neg">${nAtras} atrasad${nAtras === 1 ? 'o' : 'os'}</strong>` : '',
+      ]
+        .filter(Boolean)
+        .join(' · ')}</p>
+      <ul class="tx-list">
+        ${bloco('Atrasados', visAtras, ' atras', atras)}
+        ${bloco('Hoje', vis.filter((x) => x.data === hoje))}
+        ${bloco(`Próximos ${VENC_DIAS} dias`, vis.filter((x) => x.data > hoje))}
+      </ul>
+      ${resto > 0 ? `<p class="muted sm fin-venc-mais">E mais ${resto} no Extrato.</p>` : ''}
+    </section>`;
   }
 
   // ---------- Ganhos e gastos do mês (pizzas) ----------
@@ -459,6 +529,23 @@ export function createFin(ctx) {
     ganhos: { tit: 'Ganhos do mês', aria: 'Ganhos do mês por cliente', vazio: 'Nenhum ganho neste mês.', falta: 'a receber', hue: [125, 235], v: 'gg' },
     gastos: { tit: 'Gastos do mês', aria: 'Gastos do mês por descrição', vazio: 'Nenhum gasto neste mês.', falta: 'a pagar', hue: [0, 48], v: 'gs' },
   };
+  // Limite por descrição: barra com o quanto do limite do mês já foi usado (verde, amarela perto do fim, vermelha se passou).
+  const limHTML = (g) => {
+    if (!g.lim) return '';
+    const over = g.valor > g.lim + 0.004;
+    const pct = Math.min(100, Math.round((g.valor * 100) / g.lim));
+    return `<span class="fin-g-lim${over ? ' over' : pct >= 90 ? ' perto' : ''}"><span class="fin-g-bar"><i style="width:${pct}%"></i></span>
+      <small>${over ? `passou ${brl(r2(g.valor - g.lim))} do limite de ${brl(g.lim)}` : `restam ${brl(r2(g.lim - g.valor))} do limite de ${brl(g.lim)}`}</small></span>`;
+  };
+  // Texto do aviso quando um gasto novo leva a descrição para perto (90%) ou além do limite do mês.
+  function avisoLimite(catId, ym) {
+    const c = catId && catFin(catId);
+    if (!c?.limite) return '';
+    const gasto = soma(doMes(ym).filter((t) => t.tipo === 'saida' && t.catId === catId && (t.contaId || t.cartaoId)));
+    if (gasto > c.limite + 0.004) return `${c.nome} passou do limite de ${mesCurto(ym)}: ${brlReal(gasto)} de ${brlReal(c.limite)}.`;
+    if (gasto >= c.limite * 0.9) return `${c.nome} já usou ${Math.round((gasto * 100) / c.limite)}% do limite de ${mesCurto(ym)}.`;
+    return '';
+  }
   function pizzaHTML(tipo, lista) {
     const P = PIZZA[tipo];
     if (!lista.length) return `<div class="fin-ganhos fin-${tipo}"><p class="fin-ganhos-tit">${P.tit}</p><p class="muted sm">${P.vazio}</p></div>`;
@@ -471,6 +558,7 @@ export function createFin(ctx) {
       por.set(k, g);
     }
     const grupos = [...por.values()].sort((a, b) => b.valor - a.valor);
+    if (tipo === 'gastos') for (const g of grupos) g.lim = (g.k.startsWith('cat:') && catFin(g.k.slice(4))?.limite) || 0;
     const [h0, h1] = P.hue;
     const cor = (i) => (i < 8 ? `var(--${P.v}${i + 1})` : `hsl(${Math.round(h0 + ((i * 37) % (h1 - h0)))} 70% ${i % 2 ? 40 : 55}%)`);
     const total = soma(grupos);
@@ -498,7 +586,7 @@ export function createFin(ctx) {
           .map(
             (g, i) => `<li data-g="${i}" data-action="fin-pizza-ver" data-tipo="${tipo}" data-k="${esc(g.k)}" title="Ver os lançamentos do mês"><span class="fin-g-cor" style="background:${cor(i)}"></span>
             <button type="button" class="fin-g-nome">${esc(g.nome)}${g.falta ? ` <small class="muted">${g.falta === g.valor ? P.falta : `${brl(g.falta)} ${P.falta}`}</small>` : ''}</button>
-            <strong>${brl(g.valor)}</strong><small class="muted fin-g-pct">${pctDe(g.valor, total)}</small></li>`,
+            <strong>${brl(g.valor)}</strong><small class="muted fin-g-pct">${pctDe(g.valor, total)}</small>${limHTML(g)}</li>`,
           )
           .join('')}</ul>
       </div>
@@ -810,11 +898,15 @@ export function createFin(ctx) {
       return { ym, e, s, r: r2(e - s), fim: saldoFim(ym) };
     });
     const max = Math.max(...linhas.map((l) => Math.max(l.e, l.s)), 1);
+    // Os meses do começo do ano sem nenhum movimento (antes de o app começar a ser usado) não aparecem.
+    const prim = linhas.findIndex((l) => l.e || l.s || Math.abs(l.fim) > 0.004);
+    const sel = linhas.findIndex((l) => l.ym === S.finMes);
+    const visiveis = prim > 0 ? linhas.slice(Math.min(prim, sel < 0 ? prim : sel)) : linhas;
     return `<section class="card fin-fluxo">
       <h2 class="card-title">${icon('rotina')}Balanço mensal · ${ano}</h2>
       <div class="fluxo">
         <div class="fluxo-row fluxo-head muted sm"><span>Mês</span><span>Entradas</span><span>Saídas</span><span>Saldo no fim</span></div>
-        ${linhas
+        ${visiveis
           .map(
             (l) => `<button type="button" class="fluxo-row${l.ym === S.finMes ? ' on' : ''}${l.ym > hoje.slice(0, 7) ? ' futuro' : ''}" data-action="fin-ir-mes" data-mes="${l.ym}">
             <span>${esc(mesCurto(l.ym))}</span>
@@ -1197,7 +1289,7 @@ export function createFin(ctx) {
   function descricoesHTML(grupoNome) {
     const ganho = (c) => c.grupo === 'entrada' || c.grupo === 'aporte';
     const linha = (c) => `<li><button type="button" data-action="fin-edit-cat" data-id="${c.id}"><span class="grow">${esc(c.nome)}</span>
-            <small class="chip">${grupoNome(c.grupo)}</small></button></li>`;
+            ${c.limite && !ganho(c) ? `<small class="muted fin-lim-t">limite ${brl(c.limite)}</small>` : ''}<small class="chip">${grupoNome(c.grupo)}</small></button></li>`;
     const ordem = (a, b) => GRUPOS.findIndex((g) => g[0] === a.grupo) - GRUPOS.findIndex((g) => g[0] === b.grupo) || a.nome.localeCompare(b.nome, 'pt-BR');
     const ativas = F().cats.filter((c) => !c.arquivada);
     const ganhos = ativas.filter(ganho).sort(ordem);
@@ -1690,7 +1782,9 @@ export function createFin(ctx) {
         ops.push({ type: 'set', col: COLS.tx, id: t.id, data: t });
       }
       if (assin) geraAssinaturas();
-      if (n > 1) toast(`${n} parcelas lançadas, de ${mesCurto(data.slice(0, 7))} a ${mesCurto(U.addMonths(data.slice(0, 7), n - 1))}.`);
+      const lim = base.tipo === 'saida' && !assin ? avisoLimite(base.catId, data.slice(0, 7)) : '';
+      if (lim) toast(lim);
+      else if (n > 1) toast(`${n} parcelas lançadas, de ${mesCurto(data.slice(0, 7))} a ${mesCurto(U.addMonths(data.slice(0, 7), n - 1))}.`);
       else if (!assin && fora()) toast(`${base.tipo === 'entrada' ? 'Entrada' : 'Saída'} de ${brlReal(valor)} salva em Finanças.`);
     }
     persist(db.batch(ops));
@@ -1812,6 +1906,8 @@ export function createFin(ctx) {
       ${modalHead(editing ? 'Editar descrição' : 'Nova descrição')}
       <label class="field"><span>Nome</span><input name="nome" required maxlength="60" autocomplete="off" value="${esc(c.nome || '')}" placeholder="Ex.: Mercado" autofocus></label>
       <label class="field"><span>Tipo</span><select name="grupo">${GRUPOS.map(([g, l]) => opt(g, l, c.grupo || 'variavel')).join('')}</select></label>
+      <label class="field"><span>Limite por mês <em>opcional</em></span><input name="limite" inputmode="decimal" autocomplete="off" value="${valorInput(c.limite)}" placeholder="0,00">
+        <small class="hint">Só para gastos. No Resumo aparece quanto do limite já foi usado no mês, e o app avisa quando passar.</small></label>
       ${editing ? juntarCampo(c) : ''}
       ${modalFoot(editing ? 'fin-del' : '', c.id)}
     </form>`);
@@ -2566,7 +2662,10 @@ export function createFin(ctx) {
       const f = Object.fromEntries(new FormData(form));
       if (!f.nome.trim()) return;
       if (form.dataset.id && f.junta) return juntarCat(form.dataset.id, f.junta);
-      salvaDoc('cats', form.dataset.id, { nome: f.nome.trim(), grupo: f.grupo || 'variavel' });
+      const grupo = GRUPOS.some(([g]) => g === f.grupo) ? f.grupo : 'variavel';
+      // O limite só vale para gasto (custo fixo ou variável).
+      const limite = grupo === 'fixo' || grupo === 'variavel' ? valorDe(f.limite) : 0;
+      salvaDoc('cats', form.dataset.id, { nome: f.nome.trim(), grupo, limite: limite > 0 && limite <= 1e12 ? r2(limite) : null });
     },
     async 'fin-mover'(form) {
       const para = form.elements.catId.value;
