@@ -22,47 +22,84 @@ const GRUPOS = [
   ['aporte', 'Aporte'],
 ];
 const CORES = ['#8b5cf6', '#0ea5e9', '#14b8a6', '#22c55e', '#eab308', '#f97316', '#ef4444', '#ec4899', '#06b6d4', '#64748b'];
-// Bancos: selo com a cor e a sigla de cada um (desenhado aqui; não é o logotipo oficial do banco).
-// [id, nome, sigla, cor de fundo, cor da sigla, como reconhecer pelo nome da conta (minúsculo, sem acento)]
+// Bancos: selo com o logotipo (icons/bancos/<id>.webp). Sem logotipo no acervo, o selo é desenhado com a cor e a sigla.
+// [id, nome, sigla, cor de fundo, cor da sigla, como reconhecer pelo nome da conta (minúsculo, sem acento), grupo]
+// Grupos: br (Brasil), int (outros países) e geral. Banco novo de um país: acrescentar aqui com o grupo dele.
 const BANCOS = [
-  ['nubank', 'Nubank', 'Nu', '#820ad1', '#ffffff', /nubank|\bnu\b|roxinho/],
-  ['itau', 'Itaú', 'itaú', '#ec7000', '#ffffff', /itau/],
-  ['bradesco', 'Bradesco', 'bra', '#cc092f', '#ffffff', /bradesco/],
-  ['bb', 'Banco do Brasil', 'BB', '#fbe100', '#0038a8', /banco do brasil|\bbb\b/],
-  ['caixa', 'Caixa', 'CX', '#005ca9', '#ffffff', /caixa(?!inha)|\bcef\b/],
-  ['santander', 'Santander', 'San', '#ec0000', '#ffffff', /santander/],
-  ['inter', 'Inter', 'inter', '#ff7a00', '#ffffff', /\binter\b/],
-  ['c6', 'C6 Bank', 'C6', '#242424', '#ffffff', /\bc6\b/],
-  ['picpay', 'PicPay', 'Pic', '#11c76f', '#ffffff', /pic ?pay/],
-  ['mercadopago', 'Mercado Pago', 'MP', '#00b1ea', '#ffffff', /mercado ?pago|\bmp\b/],
-  ['pagbank', 'PagBank', 'Pag', '#00a859', '#ffffff', /pagbank|pagseguro/],
-  ['neon', 'Neon', 'neon', '#00d4d8', '#06262b', /\bneon\b/],
-  ['next', 'Next', 'next', '#00e676', '#06210f', /\bnext\b/],
-  ['original', 'Original', 'Or', '#3aaa35', '#ffffff', /\boriginal\b/],
-  ['safra', 'Safra', 'Sa', '#1c2a4d', '#e3c16f', /safra/],
-  ['btg', 'BTG Pactual', 'BTG', '#0b2a5b', '#ffffff', /\bbtg\b/],
-  ['xp', 'XP', 'XP', '#1a1a1a', '#ffd100', /\bxp\b/],
-  ['rico', 'Rico', 'rico', '#ff5500', '#ffffff', /\brico\b/],
-  ['sicoob', 'Sicoob', 'Sc', '#003641', '#c9d200', /sicoob/],
-  ['sicredi', 'Sicredi', 'Si', '#3fa110', '#ffffff', /sicredi/],
-  ['banrisul', 'Banrisul', 'Bz', '#0a5cab', '#ffffff', /banrisul/],
-  ['will', 'Will Bank', 'will', '#ffd900', '#1a1a1a', /\bwill\b/],
-  ['pan', 'Banco Pan', 'PAN', '#0093d0', '#ffffff', /\bpan\b/],
-  ['bmg', 'BMG', 'BMG', '#f58220', '#ffffff', /\bbmg\b/],
-  ['digio', 'Digio', 'Di', '#002d72', '#ffffff', /digio/],
-  ['iti', 'Iti', 'iti', '#ff3d7f', '#ffffff', /\biti\b/],
-  ['99pay', '99Pay', '99', '#ffdd00', '#1a1a1a', /99 ?pay/],
-  ['recargapay', 'RecargaPay', 'RP', '#1b6cf2', '#ffffff', /recarga ?pay/],
-  ['stone', 'Stone', 'St', '#00a868', '#ffffff', /\bstone\b/],
-  ['infinitepay', 'InfinitePay', 'IP', '#16181d', '#c8ff3d', /infinite ?pay/],
-  ['cora', 'Cora', 'Co', '#fe3e6d', '#ffffff', /\bcora\b/],
-  ['wise', 'Wise', 'W', '#9fe870', '#163300', /\bwise\b/],
-  ['paypal', 'PayPal', 'PP', '#003087', '#ffffff', /paypal/],
-  ['nomad', 'Nomad', 'No', '#ffd400', '#1a1a1a', /\bnomad\b/],
-  ['dinheiro', 'Dinheiro', 'R$', '#2f9e44', '#ffffff', /dinheiro|carteira|especie/],
-  ['reserva', 'Reserva / caixinha', 'Res', '#0ea5e9', '#ffffff', /reserva|caixinha|poupanca|cofrinho/],
-  ['vale', 'Vale (VR / VA)', 'VR', '#f59e0b', '#231503', /\bvale\b|\bvr\b|\bva\b|alelo|sodexo|pluxee/],
-  ['invest', 'Investimentos', 'Inv', '#6d28d9', '#ffffff', /invest|corretora|tesouro/],
+  ['nubank', 'Nubank', 'Nu', '#820ad1', '#ffffff', /nubank|\bnu\b|roxinho/, 'br'],
+  ['itau', 'Itaú', 'itaú', '#ec7000', '#ffffff', /itau/, 'br'],
+  ['bradesco', 'Bradesco', 'bra', '#cc092f', '#ffffff', /bradesco/, 'br'],
+  ['bb', 'Banco do Brasil', 'BB', '#fbe100', '#0038a8', /banco do brasil|\bbb\b/, 'br'],
+  ['caixa', 'Caixa', 'CX', '#005ca9', '#ffffff', /caixa(?!inha)|\bcef\b/, 'br'],
+  ['santander', 'Santander', 'San', '#ec0000', '#ffffff', /santander/, 'br'],
+  ['inter', 'Inter', 'inter', '#ff7a00', '#ffffff', /\binter\b/, 'br'],
+  ['c6', 'C6 Bank', 'C6', '#242424', '#ffffff', /\bc6\b/, 'br'],
+  ['picpay', 'PicPay', 'Pic', '#11c76f', '#ffffff', /pic ?pay/, 'br'],
+  ['mpcofrinho', 'Cofrinho Mercado Pago', 'MP', '#00b1ea', '#ffffff', /cofrinho.*(mercado ?pago|\bmp\b)|(mercado ?pago|\bmp\b).*cofrinho/, 'br'],
+  ['mercadopago', 'Mercado Pago', 'MP', '#00b1ea', '#ffffff', /mercado ?pago|\bmp\b/, 'br'],
+  ['pagbank', 'PagBank', 'Pag', '#00a859', '#ffffff', /pagbank|pagseguro/, 'br'],
+  ['neon', 'Neon', 'neon', '#00d4d8', '#06262b', /\bneon\b/, 'br'],
+  ['next', 'Next', 'next', '#00e676', '#06210f', /\bnext\b/, 'br'],
+  ['original', 'Original', 'Or', '#3aaa35', '#ffffff', /\boriginal\b/, 'br'],
+  ['safra', 'Safra', 'Sa', '#1c2a4d', '#e3c16f', /safra/, 'br'],
+  ['btg', 'BTG Pactual', 'BTG', '#0b2a5b', '#ffffff', /\bbtg\b/, 'br'],
+  ['xp', 'XP', 'XP', '#1a1a1a', '#ffd100', /\bxp\b/, 'br'],
+  ['rico', 'Rico', 'rico', '#ff5500', '#ffffff', /\brico\b/, 'br'],
+  ['sicoob', 'Sicoob', 'Sc', '#003641', '#c9d200', /sicoob/, 'br'],
+  ['sicredi', 'Sicredi', 'Si', '#3fa110', '#ffffff', /sicredi/, 'br'],
+  ['banrisul', 'Banrisul', 'Bz', '#0a5cab', '#ffffff', /banrisul/, 'br'],
+  ['will', 'Will Bank', 'will', '#ffd900', '#1a1a1a', /\bwill\b/, 'br'],
+  ['pan', 'Banco Pan', 'PAN', '#0093d0', '#ffffff', /\bpan\b/, 'br'],
+  ['bmg', 'BMG', 'BMG', '#f58220', '#ffffff', /\bbmg\b/, 'br'],
+  ['bv', 'Banco BV', 'BV', '#0b2f8a', '#ffffff', /\bbv\b/, 'br'],
+  ['brb', 'BRB', 'BRB', '#0067b1', '#ffffff', /\bbrb\b/, 'br'],
+  ['daycoval', 'Daycoval', 'Day', '#003a70', '#ffffff', /daycoval/, 'br'],
+  ['bs2', 'BS2', 'BS2', '#1a1a5e', '#ffffff', /\bbs2\b/, 'br'],
+  ['bnb', 'Banco do Nordeste', 'BNB', '#a6193c', '#ffffff', /banco do nordeste|\bbnb\b/, 'br'],
+  ['mercantil', 'Mercantil', 'Me', '#003b7a', '#ffffff', /mercantil/, 'br'],
+  ['unicred', 'Unicred', 'Uni', '#00573d', '#ffffff', /unicred/, 'br'],
+  ['cresol', 'Cresol', 'Cre', '#00a651', '#ffffff', /cresol/, 'br'],
+  ['ailos', 'Ailos', 'Ai', '#00a3a6', '#ffffff', /ailos|viacredi/, 'br'],
+  ['digio', 'Digio', 'Di', '#002d72', '#ffffff', /digio/, 'br'],
+  ['iti', 'Iti', 'iti', '#ff3d7f', '#ffffff', /\biti\b/, 'br'],
+  ['99pay', '99Pay', '99', '#ffdd00', '#1a1a1a', /99 ?pay/, 'br'],
+  ['recargapay', 'RecargaPay', 'RP', '#1b6cf2', '#ffffff', /recarga ?pay/, 'br'],
+  ['stone', 'Stone', 'St', '#00a868', '#ffffff', /\bstone\b/, 'br'],
+  ['infinitepay', 'InfinitePay', 'IP', '#16181d', '#c8ff3d', /infinite ?pay/, 'br'],
+  ['cora', 'Cora', 'Co', '#fe3e6d', '#ffffff', /\bcora\b/, 'br'],
+  ['asaas', 'Asaas', 'As', '#0030b9', '#ffffff', /asaas/, 'br'],
+  ['efi', 'Efí', 'Efí', '#f37021', '#ffffff', /\befi\b|gerencianet/, 'br'],
+  ['wise', 'Wise', 'W', '#9fe870', '#163300', /\bwise\b/, 'int'],
+  ['paypal', 'PayPal', 'PP', '#003087', '#ffffff', /paypal/, 'int'],
+  ['nomad', 'Nomad', 'No', '#ffd400', '#1a1a1a', /\bnomad\b/, 'int'],
+  ['revolut', 'Revolut', 'R', '#191c1f', '#ffffff', /revolut/, 'int'],
+  ['n26', 'N26', 'N26', '#36a18b', '#ffffff', /\bn26\b/, 'int'],
+  ['payoneer', 'Payoneer', 'Pay', '#ff4800', '#ffffff', /payoneer/, 'int'],
+  ['monzo', 'Monzo', 'Mz', '#14233c', '#ffffff', /monzo/, 'int'],
+  ['chase', 'Chase', 'Ch', '#117aca', '#ffffff', /\bchase\b/, 'int'],
+  ['bofa', 'Bank of America', 'BoA', '#012169', '#ffffff', /bank of america|\bbofa\b/, 'int'],
+  ['stripe', 'Stripe', 'St', '#635bff', '#ffffff', /stripe/, 'int'],
+  ['binance', 'Binance', 'Bn', '#1e2026', '#f0b90b', /binance/, 'int'],
+  ['dinheiro', 'Dinheiro', 'R$', '#2f9e44', '#ffffff', /dinheiro|carteira|especie/, 'geral'],
+  ['reserva', 'Reserva / caixinha', 'Res', '#0ea5e9', '#ffffff', /reserva|caixinha|poupanca|cofrinho/, 'geral'],
+  ['vale', 'Vale (VR / VA)', 'VR', '#f59e0b', '#231503', /\bvale\b|\bvr\b|\bva\b|alelo|sodexo|pluxee/, 'geral'],
+  ['invest', 'Investimentos', 'Inv', '#6d28d9', '#ffffff', /invest|corretora|tesouro/, 'geral'],
+];
+const BK_GRUPOS = [
+  ['br', 'Brasil'],
+  ['int', 'Outros países'],
+  ['geral', 'Geral'],
+];
+// Quem tem logotipo em icons/bancos (os outros continuam com o selo desenhado).
+const LOGOS = new Set(
+  'nubank itau bradesco bb caixa santander inter c6 picpay mercadopago mpcofrinho pagbank neon original safra btg xp sicoob sicredi banrisul pan bmg recargapay stone infinitepay cora bv brb daycoval bs2 bnb unicred cresol ailos asaas efi mercantil wise paypal revolut n26 payoneer monzo chase bofa binance stripe'.split(' '),
+);
+// Moedas de conta: o saldo aparece na moeda da conta; os totais do app continuam em reais, pela cotação do perfil.
+const MOEDAS = [
+  ['BRL', 'Real', 'R$'],
+  ['USD', 'Dólar', 'US$'],
+  ['EUR', 'Euro', '€'],
+  ['GBP', 'Libra', '£'],
 ];
 const BANCO = new Map(BANCOS.map((b) => [b[0], b]));
 const bancoOk = (v) => (v === 'outro' || BANCO.has(v) ? v : null);
@@ -138,9 +175,13 @@ export function createFin(ctx) {
           c.meta = Number(c.meta) > 0 ? Number(c.meta) : null;
           c.metaAte = c.meta && mesOk(c.metaAte) ? c.metaAte : null;
           c.banco = bancoOk(c.banco);
+          c.img = imgOk(c.img);
+          c.moeda = moedaOk(c.moeda);
         }
+        for (const t of transf) t.valorPara = Number(t.valorPara) > 0 ? Number(t.valorPara) : null;
         for (const k of cartoes) {
           k.banco = bancoOk(k.banco);
+          k.img = imgOk(k.img);
           k.fecha = Number(k.fecha) || 0;
           k.venc = Number(k.venc) || 0;
         }
@@ -193,6 +234,25 @@ export function createFin(ctx) {
   const brlCurto = (v) => (S.finOculto ? OCULTO : fmtBRL0.format(Math.round(v) || 0).replace(/ /g, ' '));
   const comSinal = (v) => (v > 0 ? '+' : v < 0 ? '−' : '') + brl(Math.abs(v));
 
+  // Outras moedas. A conta guarda a moeda dela (vazio = real) e o lançamento fica no valor da moeda da conta.
+  // Os totais (saldo total, mês, balanço, gráficos) somam em reais pela cotação guardada no perfil (finCambio).
+  const fmtMoeda = Object.fromEntries(MOEDAS.slice(1).map((m) => [m[0], new Intl.NumberFormat('pt-BR', { style: 'currency', currency: m[0] })]));
+  const moedaOk = (v) => (typeof v === 'string' && Object.hasOwn(fmtMoeda, v) ? v : null);
+  const cambio = (m) => {
+    if (!m) return 1;
+    const v = Number(S.profile?.finCambio?.[m]);
+    return v > 0 && v < 1e6 ? v : 1;
+  };
+  const temCambio = (m) => Number(S.profile?.finCambio?.[m]) > 0;
+  const moedaConta = (id) => (id && contaById(id)?.moeda) || null;
+  const simbolo = (m) => (MOEDAS.find((x) => x[0] === (m || 'BRL')) || MOEDAS[0])[2];
+  // Valor do lançamento em reais (cartão é sempre em real).
+  const vr = (t) => (t.contaId ? t.valor * cambio(moedaConta(t.contaId)) : t.valor);
+  const dinReal = (v, m) => (m ? fmtMoeda[m].format(r2(v) || 0).replace(/\u00a0/g, ' ') : brlReal(v));
+  const din = (v, m) => (S.finOculto ? OCULTO : dinReal(v, m));
+  const temMoeda = () => F().contas.some((c) => c.moeda && !c.arquivada);
+  const emReais = (sal) => r2(F().contas.reduce((s, c) => s + (sal[c.id] || 0) * cambio(c.moeda), 0));
+
   // "1.234,56", "1234,56", "1234.56" e "R$ 50" viram número.
   function valorDe(txt) {
     let s = String(txt ?? '').replace(/[R$\s ]/g, '');
@@ -202,6 +262,8 @@ export function createFin(ctx) {
     return r2(Math.abs(Number(s)));
   }
   const valorInput = (v) => (v ? String(r2(v).toFixed(2)).replace('.', ',') : '');
+  // Botão que abre a calculadora dentro do próprio formulário, ao lado do valor (o teclado fica no extras.js).
+  const calcBtn = `<button type="button" class="fin-calc-in" data-action="calc-in" aria-label="Abrir a calculadora" title="Fazer a conta na calculadora">${icon('calc')}</button>`;
 
   const corOk = (c) => (typeof c === 'string' && /^#[0-9a-f]{3,8}$/i.test(c.trim()) ? c.trim() : null);
   // Preferências de visualização (Ajustes › Finanças: o que aparece).
@@ -224,12 +286,18 @@ export function createFin(ctx) {
     const p = String(nome || '').trim().split(/\s+/).filter(Boolean);
     return ((p[0]?.[0] || '?') + (p[1]?.[0] || p[0]?.[1] || '')).toUpperCase();
   };
-  // Selo: quadradinho com a cor e a sigla do banco; sem banco, a cor da conta e as iniciais do nome.
+  // Imagem escolhida pelo usuário para a conta ou o cartão: só entra na tela neste formato (reduzida ao salvar).
+  const imgOk = (v) => (typeof v === 'string' && v.length <= 90000 && /^data:image\/(png|webp|jpeg);base64,[A-Za-z0-9+/]+=*$/.test(v) ? v : null);
+  // Selo: a imagem do usuário, o logotipo do banco ou, sem banco, a cor da conta e as iniciais do nome.
   function selo(x, cls = '') {
+    const c = cls ? ` ${cls}` : '';
+    const foto = imgOk(x?.img);
+    if (foto) return `<span class="bk im${c}" aria-hidden="true"><img src="${foto}" alt="" decoding="async"></span>`;
     const b = bancoDe(x);
+    if (b && LOGOS.has(b[0])) return `<span class="bk im${c}" style="--bk:${b[3]}" aria-hidden="true"><img src="icons/bancos/${b[0]}.webp" alt="" width="64" height="64" loading="lazy" decoding="async"></span>`;
     const cor = b ? b[3] : corOk(x?.cor) || '#64748b';
     const sig = b ? b[2] : iniciais(x?.nome);
-    return `<span class="bk${cls ? ` ${cls}` : ''}${sig.length > 2 ? ` n${Math.min(sig.length, 5)}` : ''}" style="--bk:${cor};--bi:${b ? b[4] : tinta(cor)}" aria-hidden="true">${esc(sig)}</span>`;
+    return `<span class="bk${c}${sig.length > 2 ? ` n${Math.min(sig.length, 5)}` : ''}" style="--bk:${cor};--bi:${b ? b[4] : tinta(cor)}" aria-hidden="true">${esc(sig)}</span>`;
   }
   const mesOk = (v) => typeof v === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(v);
   const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
@@ -266,7 +334,7 @@ export function createFin(ctx) {
     for (const t of F().tx) if (t.realizado && t.contaId in m) m[t.contaId] += sinal(t) * t.valor;
     for (const t of F().transf) {
       if (!t.realizado) continue;
-      if (t.paraId in m) m[t.paraId] += t.valor;
+      if (t.paraId in m) m[t.paraId] += t.valorPara > 0 ? t.valorPara : t.valor; // conversão: chega o valor na moeda da conta
       if (t.deId in m) m[t.deId] -= t.valor;
     }
     for (const e of F().emp) {
@@ -276,7 +344,8 @@ export function createFin(ctx) {
     for (const k in m) m[k] = r2(m[k]) || 0; // sem "-0,00" de arredondamento
     return m;
   }
-  const soma = (arr) => r2(arr.reduce((s, t) => s + t.valor, 0));
+  // Soma em reais (conta em outra moeda entra pela cotação).
+  const soma = (arr) => r2(arr.reduce((s, t) => s + vr(t), 0));
   // "Saldo inicial" de uma conta: entra no saldo, mas não é ganho nem gasto do mês.
   const ehSaldoIni = (t) => t.saldoInicial === true || (t.nome === 'Saldo inicial' && !t.catId && !t.clienteId && !t.cartaoId);
   const doMes = (ym) => F().tx.filter((t) => t.data?.startsWith(ym));
@@ -443,18 +512,19 @@ export function createFin(ctx) {
     const quando = ultItem && t.cartaoId ? '' : t.cartaoId ? (t.dataCompra ? `compra ${diaMes(t.dataCompra)}` : '') : data ? diaMes(t.data) : '';
     const fat = t.cartaoId && data ? `fatura ${mesCurto(t.data.slice(0, 7))}` : '';
     const nItens = t.itens?.length > 1 ? `${t.itens.length} gastos` : '';
-    const meta = [lancado ? `lançado ${horaDe(lancado)}` : '', quando, fat, catFin(t.catId)?.nome, nItens, ondeTxt(t), cliNome(t.clienteId), t.parcela ? `${t.parcela}/${t.parcelas}` : '']
+    const meta = [lancado ? horaDe(lancado) : '', quando, fat, catFin(t.catId)?.nome, nItens, ondeTxt(t), cliNome(t.clienteId), t.parcela ? `${t.parcela}/${t.parcelas}` : '']
       .filter(Boolean)
       .map(esc)
       .join(' · ');
     const rotulo = t.tipo === 'entrada' ? (t.realizado ? 'Recebido' : 'Marcar como recebido') : t.realizado ? 'Pago' : 'Marcar como pago';
     return `<li class="tx${t.realizado ? '' : ' prev'}" style="--c:${corDe(t)}">
       <button type="button" class="tx-check${t.realizado ? ' on' : ''}" data-action="fin-toggle" data-id="${t.id}" aria-label="${rotulo}" title="${rotulo}">${icon('check')}</button>
+      <span class="tx-dir ${t.tipo === 'entrada' ? 'in' : 'out'}" title="${t.tipo === 'entrada' ? 'Entrada' : 'Saída'}">${icon(t.tipo === 'entrada' ? 'entra' : 'sai')}</span>
       <button type="button" class="tx-main" data-action="fin-edit-tx" data-id="${t.id}">
         <span class="tx-nome">${esc(t.nome)}${ultItem ? ` <small class="tx-ate" title="Último gasto lançado">até ${diaMes(ultItem)}</small>` : ''}${t.realizado ? '' : ' <small class="chip tx-prev">previsto</small>'}</span>
         <span class="tx-meta">${meta}</span>
       </button>
-      <span class="tx-val ${t.tipo === 'entrada' ? 'in' : 'out'}">${t.tipo === 'entrada' ? '+' : '−'}${brl(t.valor)}</span>
+      <span class="tx-val ${t.tipo === 'entrada' ? 'in' : 'out'}">${t.tipo === 'entrada' ? '+' : '−'}${din(t.valor, moedaConta(t.contaId))}</span>
     </li>`;
   }
   const ordemTx = (a, b) => b.data.localeCompare(a.data) || (a.nome || '').localeCompare(b.nome || '', 'pt-BR');
@@ -463,7 +533,7 @@ export function createFin(ctx) {
 
   function resumoHTML() {
     const sal = saldos();
-    const total = r2(Object.values(sal).reduce((s, v) => s + v, 0));
+    const total = emReais(sal);
     const ym = S.finMes;
     const mes = doMes(ym).filter((t) => (t.contaId || t.cartaoId) && !ehSaldoIni(t));
     const ent = mes.filter((t) => t.tipo === 'entrada');
@@ -471,10 +541,10 @@ export function createFin(ctx) {
     const fim = fimDoMes(ym);
     // Previsto até o fim do mês aberto: saldo de hoje + o que ainda não aconteceu até lá.
     const pendentes = F().tx.filter((t) => !t.realizado && t.contaId && t.data <= fim);
-    const previsto = r2(total + pendentes.reduce((s, t) => s + sinal(t) * t.valor, 0));
+    const previsto = r2(total + pendentes.reduce((s, t) => s + sinal(t) * vr(t), 0));
     const contas = F().contas.filter((c) => !c.arquivada || Math.abs(sal[c.id]) > 0.004);
     const devem = F().emp.filter((e) => falta(e) > 0.004);
-    const aReceber = r2(devem.reduce((s, e) => s + falta(e), 0));
+    const aReceber = r2(devem.reduce((s, e) => s + falta(e) * cambio(moedaConta(e.contaId)), 0));
     const verFalta = pref('finVerFalta', false);
     const verPrev = pref('finVerPrev', true);
     const m = esc(mesCurto(ym));
@@ -488,15 +558,25 @@ export function createFin(ctx) {
       const tot = soma(lista);
       const pend = r2(tot - soma(lista.filter((t) => t.realizado)));
       return `<button type="button" class="fin-io ${cls}" data-action="fin-tab" data-tab="${tab}" title="Ver as ${rot.toLowerCase()} de ${m}">
-        <small>${icon(cls === 'in' ? 'up' : 'down')}${rot}</small><strong>${brl(tot)}</strong>
+        <small>${icon(cls === 'in' ? 'entra' : 'sai')}${rot}</small><strong>${brl(tot)}</strong>
         ${verFalta && pend > 0.004 ? `<em>${faltaTxt} ${brl(pend)}</em>` : ''}</button>`;
     };
     const graf = S.finGraf === 'ganhos' ? 'ganhos' : 'gastos';
     const segB = (id, rot) =>
       `<button type="button" class="fin-seg-b${graf === id ? ' on' : ''}" data-action="fin-graf" data-tipo="${id}" aria-pressed="${graf === id}">${rot}</button>`;
     const linhaConta = (c) => `<li><button type="button" data-action="fin-edit-conta" data-id="${esc(c.id)}">
-      ${selo(c, 'sm')}<span class="grow">${esc(c.nome)}</span>
-      <strong class="${sal[c.id] < 0 ? 'neg' : ''}">${brl(sal[c.id])}</strong></button></li>`;
+      ${selo(c)}<span class="grow">${esc(c.nome)}</span>
+      <strong class="${sal[c.id] < 0 ? 'neg' : ''}">${din(sal[c.id], c.moeda)}${c.moeda ? `<small>≈ ${brl(sal[c.id] * cambio(c.moeda))}</small>` : ''}</strong></button></li>`;
+    // Contas: fica na coluna da esquerda e estica até o fim dela, para a tela não ficar com um buraco no computador.
+    const contasBox =
+      pref('finVerContas', true) && contas.length
+        ? `<section class="card fin-contasbox">
+          <header class="fin-sec-head"><h2 class="card-title">${icon('banco')}Contas</h2>
+            <span class="fin-sec-btns">${temMoeda() ? `<button type="button" class="btn soft sm" data-action="fin-converter" title="Passar dinheiro de uma moeda para outra">${icon('cambio')}Converter</button>` : ''}
+            <button type="button" class="icon-btn sm" data-action="fin-tab" data-tab="contas" aria-label="Gerenciar contas e cartões" title="Gerenciar contas e cartões">${icon('edit')}</button></span></header>
+          <ul class="fin-contas">${contas.map(linhaConta).join('')}</ul>
+        </section>`
+        : '';
 
     // Ordem (no celular, de cima para baixo): saldo, avisos curtos, cartões, vencimentos, o mês, contas, metas e o ano.
     return `<div class="fin-grid fin-r">
@@ -518,6 +598,7 @@ export function createFin(ctx) {
         </div>
         ${cartoesHTML()}
         ${vencHTML()}
+        ${contasBox}
       </div>
 
       <div class="fin-col">
@@ -532,15 +613,6 @@ export function createFin(ctx) {
               : ''
           }
         </section>
-        ${
-          pref('finVerContas', true) && contas.length
-            ? `<section class="card fin-contasbox">
-          <header class="fin-sec-head"><h2 class="card-title">${icon('banco')}Contas</h2>
-            <button type="button" class="icon-btn sm" data-action="fin-tab" data-tab="contas" aria-label="Gerenciar contas e cartões" title="Gerenciar contas e cartões">${icon('edit')}</button></header>
-          <ul class="fin-contas">${contas.map(linhaConta).join('')}</ul>
-        </section>`
-            : ''
-        }
         ${metasHTML(sal)}
       </div>
 
@@ -549,31 +621,88 @@ export function createFin(ctx) {
   }
 
   // ---------- Metas: quanto falta para uma conta chegar ao valor escolhido ----------
+  // Computador: equilibra as duas colunas do Resumo, para não sobrar um vão embaixo de uma delas.
+  // Vencimentos, contas e metas vão para o lado que deixa as colunas com a altura mais parecida;
+  // o último bloco da coluna mais curta estica o pouco que faltar. No celular a ordem é fixa (CSS).
+  const LARGO = window.matchMedia('(min-width: 900px)');
+  function arrumar(raiz = document) {
+    const g = raiz.querySelector('.fin-r');
+    if (!g) return;
+    const [esq, dir] = g.querySelectorAll(':scope > .fin-col');
+    if (!esq || !dir) return;
+    g.classList.remove('fin-eq');
+    g.querySelectorAll('.fin-estica').forEach((x) => x.classList.remove('fin-estica'));
+    const mov = ['.fin-venc', '.fin-contasbox', '.fin-metas'].map((s) => g.querySelector(`:scope > .fin-col > ${s}`)).filter(Boolean);
+    if (!LARGO.matches || !mov.length) return;
+    const gap = parseFloat(getComputedStyle(esq).rowGap) || 0;
+    const hs = mov.map((x) => x.offsetHeight + gap);
+    mov.forEach((x) => x.remove());
+    const hEsq = esq.offsetHeight;
+    const hDir = dir.offsetHeight;
+    let melhor = null;
+    for (let m = 0; m < 1 << mov.length; m++) {
+      let a = hEsq;
+      let b = hDir;
+      hs.forEach((h, i) => ((m >> i) & 1 ? (b += h) : (a += h)));
+      const d = Math.abs(a - b);
+      if (!melhor || d < melhor.d - 0.5) melhor = { d, m, a, b };
+    }
+    mov.forEach((x, i) => ((melhor.m >> i) & 1 ? dir : esq).append(x));
+    (melhor.a <= melhor.b ? esq : dir).lastElementChild?.classList.add('fin-estica');
+    g.classList.add('fin-eq');
+  }
+  LARGO.addEventListener('change', () => arrumar());
+
   // A meta fica na própria conta (campos meta e metaAte); o progresso é o saldo de hoje dela, sem lançar nada a mais.
   function metasHTML(sal) {
     const lista = F().contas.filter((c) => c.meta && !c.arquivada);
-    if (!lista.length) return '';
     const mesHoje = U.todayStr().slice(0, 7);
     const linha = (c) => {
+      const d = (v) => din(v, c.moeda);
       const tem = sal[c.id] || 0;
       const falta = r2(c.meta - tem);
       const pct = Math.max(0, Math.min(100, Math.floor((tem * 100) / c.meta)));
       let nota;
       if (falta <= 0.004) nota = '<span class="pos">Meta batida.</span>';
-      else if (!c.metaAte) nota = `Faltam ${brl(falta)}.`;
-      else if (c.metaAte < mesHoje) nota = `Faltam ${brl(falta)}. O prazo era ${esc(mesCurto(c.metaAte))}.`;
+      else if (!c.metaAte) nota = `Faltam ${d(falta)}.`;
+      else if (c.metaAte < mesHoje) nota = `Faltam ${d(falta)}. O prazo era ${esc(mesCurto(c.metaAte))}.`;
       else {
         // Meses que restam, contando o atual.
         const n = (Number(c.metaAte.slice(0, 4)) - Number(mesHoje.slice(0, 4))) * 12 + Number(c.metaAte.slice(5)) - Number(mesHoje.slice(5)) + 1;
-        nota = `Faltam ${brl(falta)}: ${brl(r2(falta / n))} por mês até ${esc(mesCurto(c.metaAte))}.`;
+        nota = `Faltam ${d(falta)}: ${d(r2(falta / n))} por mês até ${esc(mesCurto(c.metaAte))}.`;
       }
       return `<li><button type="button" class="fin-meta" data-action="fin-edit-conta" data-id="${esc(c.id)}" style="--c:${c.cor || '#64748b'}" title="Editar a conta e a meta">
         <span class="fin-meta-top">${selo(c, 'sm')}<span class="grow">${esc(c.nome)}</span><strong>${pct}%</strong></span>
         <span class="bar" role="img" aria-label="${pct}% da meta"><span style="width:${pct}%"></span></span>
-        <small class="muted">${brl(tem)} de ${brl(c.meta)}</small>
+        <small class="muted">${d(tem)} de ${d(c.meta)}</small>
         <small class="muted">${nota}</small></button></li>`;
     };
-    return `<section class="card fin-metas"><h2 class="card-title">${icon('bandeira')}Metas</h2><ul>${lista.map(linha).join('')}</ul></section>`;
+    return `<section class="card fin-metas">
+      <header class="fin-sec-head"><h2 class="card-title">${icon('alvo')}Metas</h2>
+        <button type="button" class="icon-btn sm" data-action="fin-meta-nova" aria-label="Nova meta" title="Nova meta">${icon('plus')}</button></header>
+      ${
+        lista.length
+          ? `<ul>${lista.map(linha).join('')}</ul>`
+          : `<div class="fin-metas-vazio"><span class="fin-metas-ico">${icon('porco')}</span>
+          <p><strong>Nenhuma meta ainda</strong><span class="muted sm">Escolha uma conta e diga quanto quer juntar: reserva, viagem, uma compra grande.</span></p>
+          <button type="button" class="btn primary sm" data-action="fin-meta-nova">${icon('plus')}Criar meta</button></div>`
+      }
+    </section>`;
+  }
+  // Nova meta: escolhe em qual conta o dinheiro vai ser juntado (a meta fica na conta).
+  function openMetaNova() {
+    const cs = F().contas.filter((c) => !c.arquivada);
+    openModal(`<div class="modal-body fin-form">
+      ${modalHead('Meta em qual conta?')}
+      <p class="muted sm">A meta acompanha o saldo da conta escolhida. Pode ser uma conta só para isso, como uma reserva.</p>
+      <ul class="fin-contas fin-meta-pick">${cs
+        .map(
+          (c) => `<li><button type="button" data-action="fin-meta-conta" data-id="${esc(c.id)}">${selo(c, 'sm')}<span class="grow">${esc(c.nome)}</span>
+          <small class="muted">${c.meta ? 'já tem meta' : ''}</small></button></li>`,
+        )
+        .join('')}</ul>
+      <div class="btn-row"><button type="button" class="btn ghost" data-action="fin-new-conta">${icon('plus')}Nova conta para a meta</button></div>
+    </div>`);
   }
 
   // ---------- Vencimentos: o que está atrasado e o que vence nos próximos dias ----------
@@ -589,7 +718,7 @@ export function createFin(ctx) {
     const itens = [];
     for (const t of F().tx) {
       if (t.realizado || t.cartaoId || !t.contaId || !t.data || t.data > ate || ehSaldoIni(t)) continue;
-      itens.push({ data: t.data, valor: sinal(t) * t.valor, html: txRow(t) });
+      itens.push({ data: t.data, valor: sinal(t) * vr(t), html: txRow(t) });
     }
     if (!itens.length) return '';
     itens.sort((a, b) => a.data.localeCompare(b.data));
@@ -654,8 +783,8 @@ export function createFin(ctx) {
     for (const t of lista) {
       const k = chavePizza(tipo, t);
       const g = por.get(k) || { k, nome: nomePizza(tipo, k), valor: 0, falta: 0 };
-      g.valor = r2(g.valor + t.valor);
-      if (!t.realizado) g.falta = r2(g.falta + t.valor);
+      g.valor = r2(g.valor + vr(t));
+      if (!t.realizado) g.falta = r2(g.falta + vr(t));
       por.set(k, g);
     }
     const grupos = [...por.values()].sort((a, b) => b.valor - a.valor);
@@ -794,7 +923,7 @@ export function createFin(ctx) {
       ${modalHead(editing ? 'Editar empréstimo' : 'Emprestar dinheiro')}
       <label class="field"><span>Para quem</span><input name="nome" required maxlength="80" autocomplete="off" value="${esc(e.nome || '')}" placeholder="Ex.: Nenêzinha" autofocus></label>
       <div class="row2">
-        <label class="field"><span>Valor emprestado</span><input name="valor" required inputmode="decimal" autocomplete="off" value="${valorInput(e.valor)}" placeholder="0,00"></label>
+        <label class="field"><span>Valor emprestado</span><div class="fin-valor-in"><input name="valor" required inputmode="decimal" autocomplete="off" value="${valorInput(e.valor)}" placeholder="0,00">${calcBtn}</div></label>
         <label class="field"><span>Saiu de</span><select name="contaId" required>${contaOptions(e.contaId || '')}</select></label>
       </div>
       <div class="row2">
@@ -833,7 +962,7 @@ export function createFin(ctx) {
       ${modalHead(`Abater · ${esc(e.nome)}`)}
       <p class="muted sm">Falta receber <strong>${brl(falta(e))}</strong> de ${brl(e.valor)}.</p>
       <div class="row2">
-        <label class="field"><span>Valor recebido ${icon('edit')}</span><input name="valor" required inputmode="decimal" autocomplete="off" value="${valorInput(falta(e))}"></label>
+        <label class="field"><span>Valor recebido ${icon('edit')}</span><div class="fin-valor-in"><input name="valor" required inputmode="decimal" autocomplete="off" value="${valorInput(falta(e))}">${calcBtn}</div></label>
         <label class="field"><span>Entrou em</span><select name="contaId" required>${contaOptions(e.contaId || '')}</select></label>
       </div>
       <label class="field"><span>Data</span><input type="date" name="data" value="${U.todayStr()}"></label>
@@ -862,7 +991,7 @@ export function createFin(ctx) {
     const por = new Map();
     for (const t of mes) {
       const k = (t.catId && catFin(t.catId)?.nome) || 'Sem descrição';
-      por.set(k, r2((por.get(k) || 0) + sinal(t) * t.valor));
+      por.set(k, r2((por.get(k) || 0) + sinal(t) * vr(t)));
     }
     const linhas = [...por.entries()].sort((a, b) => b[1] - a[1]);
     const lista = (arr) => arr.map(([n, v]) => `<li><span>${esc(n)}</span><strong class="${v < 0 ? 'neg' : 'pos'}">${comSinal(v)}</strong></li>`).join('');
@@ -965,24 +1094,26 @@ export function createFin(ctx) {
   // Balanço mensal: janeiro a dezembro do ano do mês aberto, com o saldo no fim de cada mês.
   function fluxoHTML() {
     const ano = S.finMes.slice(0, 4);
+    const mm = S.finMes.slice(5);
     const meses = Array.from({ length: 12 }, (_, i) => `${ano}-${String(i + 1).padStart(2, '0')}`);
     const comConta = F().tx.filter((t) => t.contaId);
     const sal = saldos();
-    const hojeTotal = Object.values(sal).reduce((s, v) => s + v, 0);
+    const hojeTotal = emReais(sal);
     const hoje = U.todayStr();
+    const mesHoje = hoje.slice(0, 7);
     // Saldo no fim do mês = saldo de hoje ± o que ainda vai acontecer (ou já aconteceu) até lá.
     const saldoFim = (ym) => {
       const fim = fimDoMes(ym);
       let v = hojeTotal;
       for (const t of comConta) {
-        if (!t.realizado && t.data <= fim) v += sinal(t) * t.valor;
-        if (t.realizado && t.data > fim && fim < hoje) v -= sinal(t) * t.valor;
+        if (!t.realizado && t.data <= fim) v += sinal(t) * vr(t);
+        if (t.realizado && t.data > fim && fim < hoje) v -= sinal(t) * vr(t);
       }
       // Meses que já passaram: desfaz também os empréstimos e abatimentos feitos depois do fim do mês.
       if (fim < hoje) {
         for (const e of F().emp) {
-          if (e.contaId in sal && (e.data || '') > fim) v += e.valor;
-          for (const a of e.abat || []) if (a.contaId in sal && (a.data || '') > fim) v -= a.valor;
+          if (e.contaId in sal && (e.data || '') > fim) v += e.valor * cambio(moedaConta(e.contaId));
+          for (const a of e.abat || []) if (a.contaId in sal && (a.data || '') > fim) v -= a.valor * cambio(moedaConta(a.contaId));
         }
       }
       return r2(v);
@@ -994,29 +1125,53 @@ export function createFin(ctx) {
       return { ym, e, s, r: r2(e - s), fim: saldoFim(ym) };
     });
     const max = Math.max(...linhas.map((l) => Math.max(l.e, l.s)), 1);
-    // Os meses do começo do ano sem nenhum movimento (antes de o app começar a ser usado) não aparecem.
-    const prim = linhas.findIndex((l) => l.e || l.s || Math.abs(l.fim) > 0.004);
+    // Na tabela, os meses do começo do ano sem nenhum movimento (antes de o app começar a ser usado) não aparecem.
+    const prim = linhas.findIndex((l) => l.e || l.s);
     const sel = linhas.findIndex((l) => l.ym === S.finMes);
     const visiveis = prim > 0 ? linhas.slice(Math.min(prim, sel < 0 ? prim : sel)) : linhas;
-    const w = (v) => (v / max).toFixed(3);
+    const totE = r2(linhas.reduce((s, l) => s + l.e, 0));
+    const totS = r2(linhas.reduce((s, l) => s + l.s, 0));
+    const totR = r2(totE - totS);
+    // Números da tabela: sem "R$" (o rodapé avisa), para caberem no celular.
+    const n0 = (v) => (S.finOculto ? '••••' : `${v < -0.5 ? '−' : ''}${Math.round(Math.abs(v)).toLocaleString('pt-BR')}`);
+    const res0 = (v) => (S.finOculto ? '••••' : `${v > 0.5 ? '+' : ''}${n0(v)}`);
+    const h = (v) => (v / max).toFixed(3);
+    const cls = (l) => `${l.ym === S.finMes ? ' on' : ''}${l.ym > mesHoje ? ' futuro' : ''}`;
+    const nome = (l) => MESES[Number(l.ym.slice(5)) - 1];
+    const seta = (d, ic) => {
+      const a = Number(ano) + d;
+      return `<button type="button" class="icon-btn sm" data-action="fin-ir-mes" data-mes="${a}-${mm}" aria-label="Ver ${a}" title="Ver ${a}">${icon(ic)}</button>`;
+    };
     return `<section class="card fin-fluxo">
-      <header class="fin-sec-head"><h2 class="card-title">${icon('relatorios')}Balanço de ${ano}</h2>
-        <span class="bm-leg"><i class="in"></i>Entradas<i class="out"></i>Saídas</span></header>
-      <div class="bm">
-        ${visiveis
+      <header class="fin-sec-head"><h2 class="card-title">${icon('relatorios')}Balanço do ano</h2>
+        <div class="bg-ano" role="group" aria-label="Ano do balanço">${seta(-1, 'left')}<strong>${ano}</strong>${seta(1, 'right')}</div></header>
+      <div class="bg-kpis">
+        <span class="in"><small>Entrou no ano</small><strong>${brlCurto(totE)}</strong></span>
+        <span class="out"><small>Saiu no ano</small><strong>${brlCurto(totS)}</strong></span>
+        <span class="${totR < 0 ? 'neg' : 'pos'}"><small>${totR < 0 ? 'Faltou no ano' : 'Sobrou no ano'}</small><strong>${brlCurto(Math.abs(totR))}</strong></span>
+      </div>
+      <div class="bg" role="group" aria-label="Entradas e saídas de cada mês de ${ano}">
+        ${linhas
           .map(
-            (l) => `<button type="button" class="bm-row${l.ym === S.finMes ? ' on' : ''}${l.ym > hoje.slice(0, 7) ? ' futuro' : ''}" data-action="fin-ir-mes" data-mes="${l.ym}" title="Abrir ${esc(U.fmtMes(l.ym))}">
-            <span class="bm-mes">${MESES[Number(l.ym.slice(5)) - 1]}</span>
-            <span class="bm-bars">
-              <span class="bm-b in"><i style="--w:${w(l.e)}"></i><em>${brlCurto(l.e)}</em></span>
-              <span class="bm-b out"><i style="--w:${w(l.s)}"></i><em>${brlCurto(l.s)}</em></span>
-            </span>
-            <span class="bm-fim"><strong class="${l.fim < 0 ? 'neg' : ''}">${brlCurto(l.fim)}</strong><small class="${l.r < 0 ? 'neg' : 'pos'}">${l.r < 0 ? '−' : '+'}${brlCurto(Math.abs(l.r))}</small></span>
-          </button>`,
+            (l) => `<button type="button" class="bg-col${cls(l)}" data-action="fin-ir-mes" data-mes="${l.ym}" title="${esc(`${U.fmtMes(l.ym)}: entrou ${brl(l.e)}, saiu ${brl(l.s)}`)}">
+            <span class="bg-bars"><i class="in" style="--h:${h(l.e)}"></i><i class="out" style="--h:${h(l.s)}"></i></span>
+            <span class="bg-mes">${nome(l)}</span></button>`,
           )
           .join('')}
       </div>
-      <p class="muted sm bm-nota">À direita, o saldo no fim de cada mês. Os meses futuros contam o que já está lançado.</p>
+      <p class="bm-leg bg-leg"><i class="in"></i>Entradas<i class="out"></i>Saídas</p>
+      <div class="bt" role="table" aria-label="Balanço de ${ano}, mês a mês">
+        <div class="bt-row bt-head" role="row"><span>Mês</span><span>Entradas</span><span>Saídas</span><span>Resultado</span><span>Saldo no fim</span></div>
+        ${visiveis
+          .map(
+            (l) => `<button type="button" role="row" class="bt-row${cls(l)}" data-action="fin-ir-mes" data-mes="${l.ym}" title="Abrir ${esc(U.fmtMes(l.ym))}">
+            <span class="bt-mes">${nome(l)}</span><span>${n0(l.e)}</span><span>${n0(l.s)}</span>
+            <strong class="${l.r < 0 ? 'neg' : 'pos'}">${res0(l.r)}</strong><strong class="${l.fim < 0 ? 'neg' : ''}">${n0(l.fim)}</strong></button>`,
+          )
+          .join('')}
+        <div class="bt-row bt-tot" role="row"><span class="bt-mes">Ano</span><span>${n0(totE)}</span><span>${n0(totS)}</span><strong class="${totR < 0 ? 'neg' : 'pos'}">${res0(totR)}</strong><strong></strong></div>
+      </div>
+      <p class="muted sm bm-nota">Valores em reais. <b>Resultado</b> é o que entrou menos o que saiu no mês. <b>Saldo no fim</b> é quanto havia (ou vai haver) nas contas no último dia do mês; os meses que ainda não chegaram contam o que já está lançado.</p>
     </section>`;
   }
 
@@ -1132,11 +1287,11 @@ export function createFin(ctx) {
           <span class="tx-nome">${esc(t.nome)}${t.realizado ? '' : ' <small class="chip tx-prev">previsto</small>'}</span>
           <span class="tx-meta">${diaMes(t.data)} · ${esc(contaById(t.deId)?.nome || '?')} → ${esc(contaById(t.paraId)?.nome || '?')}</span>
         </button>
-        <span class="tx-val">${brl(t.valor)}</span></li>`);
+        <span class="tx-val">${din(t.valor, moedaConta(t.deId))}${t.valorPara ? `<small>→ ${din(t.valorPara, moedaConta(t.paraId))}</small>` : ''}</span></li>`);
     }
     return `<div class="fin-total">
         <div><span class="muted sm">${ts.length} transferência${ts.length === 1 ? '' : 's'}</span>
-        <strong>${brl(soma(ts))}</strong></div>
+        <strong>${brl(r2(ts.reduce((s, t) => s + t.valor * cambio(moedaConta(t.deId)), 0)))}</strong></div>
         ${limpo ? '' : `<button type="button" class="btn ghost sm" data-action="fin-limpa" data-kind="transf">${icon('x')}Limpar filtros</button>`}
       </div>
       ${ts.length ? `<ul class="tx-list card">${linhas.join('')}</ul>${ts.length > 300 ? `<p class="muted sm">Mostrando 300 de ${ts.length}. Use os filtros para achar o resto.</p>` : ''}` : `<p class="muted fin-nada">${limpo ? 'Nenhuma transferência neste mês.' : 'Nada encontrado.'}</p>`}`;
@@ -1354,11 +1509,12 @@ export function createFin(ctx) {
           <button type="button" class="btn ghost sm" data-action="fin-new-conta">${icon('plus')}Conta</button></header>
         <ul class="fin-contas">${F()
           .contas.map(
-            (c) => `<li><button type="button" data-action="fin-edit-conta" data-id="${c.id}">${selo(c, 'sm')}
+            (c) => `<li><button type="button" data-action="fin-edit-conta" data-id="${c.id}">${selo(c)}
             <span class="grow">${esc(c.nome)}${c.arquivada ? ' <small class="muted">(arquivada)</small>' : ''}</span>
-            ${c.meta ? `<small class="muted fin-lim-t">meta ${brl(c.meta)}</small>` : ''}<strong class="${sal[c.id] < 0 ? 'neg' : ''}">${brl(sal[c.id])}</strong></button></li>`,
+            ${c.meta ? `<small class="muted fin-lim-t">meta ${din(c.meta, c.moeda)}</small>` : ''}<strong class="${sal[c.id] < 0 ? 'neg' : ''}">${din(sal[c.id], c.moeda)}${c.moeda ? `<small>≈ ${brl(sal[c.id] * cambio(c.moeda))}</small>` : ''}</strong></button></li>`,
           )
           .join('')}</ul>
+        ${moedasHTML()}
       </section>
       ${clientesHTML()}
       <section class="card">
@@ -1395,6 +1551,56 @@ export function createFin(ctx) {
     </div>`;
   }
 
+  // Moedas em uso: a cotação de cada uma (o usuário digita; a conversão atualiza) e o botão de converter.
+  function moedasHTML() {
+    const usadas = MOEDAS.slice(1).filter((m) => F().contas.some((c) => c.moeda === m[0]));
+    if (!usadas.length) return '';
+    return `<div class="fin-moedas">
+      <ul>${usadas.map((m) => `<li><span class="fin-moeda-s">${esc(m[2])}</span><span class="grow">1 ${esc(m[1].toLowerCase())} vale</span><strong>${temCambio(m[0]) ? brlReal(cambio(m[0])) : 'sem cotação'}</strong></li>`).join('')}</ul>
+      <div class="btn-row"><button type="button" class="btn primary sm" data-action="fin-converter">${icon('cambio')}Converter</button>
+        <button type="button" class="btn ghost sm" data-action="fin-cambio">${icon('edit')}Cotação</button></div>
+    </div>`;
+  }
+  function openCambio() {
+    openModal(`<form class="modal-body fin-form" data-form="fin-cambio">
+      ${modalHead('Cotação das moedas')}
+      <p class="muted sm">Quanto vale, em reais, uma unidade de cada moeda. O saldo total e os gráficos usam este valor. Quando você converte dinheiro, a cotação da conversão fica guardada aqui.</p>
+      ${MOEDAS.slice(1)
+        .map(
+          (m) => `<label class="field"><span>1 ${esc(m[1].toLowerCase())} (${esc(m[2])}) em reais</span>
+        <input name="${m[0]}" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${temCambio(m[0]) ? esc(String(cambio(m[0])).replace('.', ',')) : ''}"></label>`,
+        )
+        .join('')}
+      ${modalFoot('', '')}
+    </form>`);
+  }
+  // Grava a cotação no perfil (um campo só; o resto do perfil não muda).
+  function gravaCambio(novo) {
+    const atual = S.profile.finCambio && typeof S.profile.finCambio === 'object' ? S.profile.finCambio : {};
+    const fc = {};
+    for (const m of MOEDAS.slice(1)) {
+      const v = Number(novo[m[0]] ?? atual[m[0]]);
+      if (v > 0 && v < 1e6) fc[m[0]] = Math.round(v * 10000) / 10000;
+    }
+    S.profile.finCambio = fc;
+    persist(db.setProfile({ finCambio: fc }));
+  }
+  function saveCambio(form) {
+    const f = Object.fromEntries(new FormData(form));
+    const novo = {};
+    for (const m of MOEDAS.slice(1)) {
+      const txt = String(f[m[0]] || '').trim();
+      if (!txt) continue;
+      const v = Number(txt.replace(/\./g, '').replace(',', '.'));
+      if (!(v > 0 && v < 1e6)) return toast(`Cotação do ${m[1].toLowerCase()}: digite um valor, ex.: 5,40`);
+      novo[m[0]] = v;
+    }
+    gravaCambio(novo);
+    closeModal();
+    render();
+    toast('Cotação salva.');
+  }
+
   // Descrições: ganhos em cima (verde), gastos embaixo (vermelho).
   function descricoesHTML(grupoNome) {
     const ganho = (c) => c.grupo === 'entrada' || c.grupo === 'aporte';
@@ -1419,7 +1625,7 @@ export function createFin(ctx) {
   // Clientes: criar e editar daqui mesmo, com o que entrou de cada um no mês.
   function clientesHTML() {
     const rec = new Map();
-    for (const t of doMes(S.finMes)) if (t.tipo === 'entrada' && t.clienteId) rec.set(t.clienteId, r2((rec.get(t.clienteId) || 0) + t.valor));
+    for (const t of doMes(S.finMes)) if (t.tipo === 'entrada' && t.clienteId) rec.set(t.clienteId, r2((rec.get(t.clienteId) || 0) + vr(t)));
     const nome = (a, b) => a.nome.localeCompare(b.nome, 'pt-BR');
     const ativos = S.clients.filter(isAtivo).sort((a, b) => (rec.get(b.id) || 0) - (rec.get(a.id) || 0) || nome(a, b));
     const fim = S.clients.filter((c) => !isAtivo(c)).sort(nome);
@@ -1488,17 +1694,37 @@ export function createFin(ctx) {
     ['mes', 'Mês', 1],
     ['3m', '3 meses', 3],
     ['12m', '12 meses', 12],
+    ['ant', 'Mês passado', 1],
+    ['pers', 'Personalizado', 1],
   ];
+  const diaOk = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
   const MIN_HORAS = 0.25; // menos de 15 min não dá um valor confiável
 
   // Período da tela "Por hora": o mês da tela, ou os 3/12 meses até ele (o tempo só até hoje).
   function periodoHora() {
     const [per, , n] = PER_HORA.find((p) => p[0] === S.finHoraPer) || PER_HORA[0];
-    const de = `${U.addMonths(S.finMes, 1 - n)}-01`;
-    const ate = fimDoMes(S.finMes);
+    let de = `${U.addMonths(S.finMes, 1 - n)}-01`;
+    let ate = fimDoMes(S.finMes);
+    let nomePer = n === 1 ? U.fmtMes(S.finMes) : `${mesCurto(de.slice(0, 7))} a ${mesCurto(S.finMes)}`;
+    if (per === 'ant') {
+      const m = U.addMonths(S.finMes, -1);
+      de = `${m}-01`;
+      ate = fimDoMes(m);
+      nomePer = U.fmtMes(m);
+    } else if (per === 'pers') {
+      // Datas escolhidas (no máximo 2 anos de cada vez, para não pesar); sem datas válidas, vale o mês da tela.
+      const d = S.finHoraDe;
+      const a = S.finHoraAte;
+      if (diaOk(d) && diaOk(a) && d <= a) {
+        ate = a;
+        de = d < U.addDays(a, -731) ? U.addDays(a, -731) : d;
+      }
+      S.finHoraDe = de;
+      S.finHoraAte = ate;
+      nomePer = `${diaMes(de)}/${anoDe(de)} a ${diaMes(ate)}/${anoDe(ate)}`;
+    }
     const hoje = U.todayStr();
     const ateTempo = ate < hoje ? ate : hoje;
-    const nomePer = n === 1 ? U.fmtMes(S.finMes) : `${mesCurto(de.slice(0, 7))} a ${mesCurto(S.finMes)}`;
     return { per, n, de, ate, ateTempo, nomePer };
   }
 
@@ -1506,7 +1732,12 @@ export function createFin(ctx) {
     const { per, de, ate, ateTempo, nomePer } = periodoHora();
     const chips = `<div class="tab-chips fin-hora-chips">${PER_HORA.map(
       ([id, l]) => `<button type="button" class="tab-chip${id === per ? ' on' : ''}" data-action="fin-hora-per" data-per="${id}">${l}</button>`,
-    ).join('')}</div>`;
+    ).join('')}</div>${
+      per === 'pers'
+        ? `<div class="fin-hora-datas"><label class="field"><span>De</span><input type="date" value="${esc(de)}" max="${esc(ate)}" data-fin-hora="de"></label>
+        <label class="field"><span>Até</span><input type="date" value="${esc(ate)}" min="${esc(de)}" data-fin-hora="ate"></label></div>`
+        : ''
+    }`;
 
     // Tempo: só dá para somar até hoje (o futuro ainda não foi trabalhado).
     if (de <= ateTempo && !ensureRange(de, ateTempo)) {
@@ -1538,8 +1769,8 @@ export function createFin(ctx) {
     for (const t of F().tx) {
       if (t.tipo !== 'entrada' || !t.clienteId || t.data < de || t.data > ate) continue;
       const x = linha(t.clienteId);
-      if (t.realizado) x.rec += t.valor;
-      else x.aRec += t.valor;
+      if (t.realizado) x.rec += vr(t);
+      else x.aRec += vr(t);
     }
     const lista = [...linhas.values()].map((x) => {
       const h = x.seg / 3600;
@@ -1750,7 +1981,7 @@ export function createFin(ctx) {
         <datalist id="fin-nomes">${nomes.map((n) => `<option value="${esc(n)}">`).join('')}</datalist></label>
       <div class="row2">
         <label class="field"><span data-valor-label>${t.parcelas > 1 && !editing ? 'Valor de cada parcela' : 'Valor'}</span>
-          <input name="valor" required inputmode="decimal" autocomplete="off" placeholder="0,00" value="${valorInput(t.valor)}" ${t.itens?.length ? 'readonly title="Soma dos gastos abaixo"' : ''}></label>
+          <div class="fin-valor-in"><input name="valor" required inputmode="decimal" autocomplete="off" placeholder="0,00" value="${valorInput(t.valor)}" ${t.itens?.length ? 'readonly title="Soma dos gastos abaixo"' : ''}>${calcBtn}</div></label>
         <label class="field"><span>${tipo === 'entrada' ? 'Entrou em' : 'Saiu de'}</span><select name="onde" required data-fin-onde>${ondeOptions(base, tipo)}</select></label>
       </div>
       <div class="row2" data-sem-cartao ${k ? 'hidden' : ''}>
@@ -1815,7 +2046,8 @@ export function createFin(ctx) {
     const pr = form.querySelector('[data-parcelas-row]');
     if (pr) pr.hidden = !!form.elements.assinatura?.checked;
     const n = pr?.hidden ? 1 : Number(form.elements.parcelas?.value) || 1;
-    form.querySelector('[data-valor-label]').textContent = k && n > 1 ? 'Valor de cada parcela' : 'Valor';
+    const mo = !k && onde.value.startsWith('c:') ? moedaConta(onde.value.slice(2)) : null;
+    form.querySelector('[data-valor-label]').textContent = k && n > 1 ? 'Valor de cada parcela' : mo ? `Valor (${simbolo(mo)})` : 'Valor';
     form.querySelector('[data-real-label]').textContent = k ? 'Fatura já paga' : tipo === 'entrada' ? 'Já recebi' : 'Já paguei';
     const ondeLbl = onde.closest('label').querySelector('span');
     ondeLbl.textContent = tipo === 'entrada' ? 'Entrou em' : 'Saiu de';
@@ -1905,7 +2137,7 @@ export function createFin(ctx) {
   function openTransf(t) {
     const editing = !!t.id;
     const contas = F().contas.filter((c) => !c.arquivada || c.id === t.deId || c.id === t.paraId);
-    const sel = (name, v) => `<select name="${name}" required>${v ? '' : '<option value="">Escolha…</option>'}${contas.map((c) => opt(c.id, c.nome, v)).join('')}</select>`;
+    const sel = (name, v) => `<select name="${name}" required data-fin-transf>${v ? '' : '<option value="">Escolha…</option>'}${contas.map((c) => opt(c.id, c.moeda ? `${c.nome} (${simbolo(c.moeda)})` : c.nome, v)).join('')}</select>`;
     openModal(`<form class="modal-body fin-form" data-form="fin-transf" data-id="${t.id || ''}">
       ${modalHead(editing ? 'Editar transferência' : 'Transferir entre contas')}
       <label class="field"><span>Nome</span><input name="nome" maxlength="120" autocomplete="off" value="${esc(t.nome || 'Guardar dinheiro')}" autofocus></label>
@@ -1914,13 +2146,45 @@ export function createFin(ctx) {
         <label class="field"><span>Para</span>${sel('paraId', t.paraId)}</label>
       </div>
       <div class="row2">
-        <label class="field"><span>Valor</span><input name="valor" required inputmode="decimal" autocomplete="off" placeholder="0,00" value="${valorInput(t.valor)}"></label>
+        <label class="field"><span data-valor-label>Valor</span><div class="fin-valor-in"><input name="valor" required inputmode="decimal" autocomplete="off" placeholder="0,00" value="${valorInput(t.valor)}" data-fin-transf="valor">${calcBtn}</div></label>
         <label class="field"><span>Data</span><input type="date" name="data" value="${esc(t.data || U.todayStr())}"></label>
+      </div>
+      <div class="fin-conv" data-conv hidden>
+        <label class="field"><span data-conv-label>Chega na outra conta</span><input name="valorPara" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${valorInput(t.valorPara)}" data-fin-transf="valorPara" ${t.valorPara ? 'data-manual="1"' : ''}></label>
+        <p class="hint" data-conv-nota></p>
       </div>
       <label class="switch-row"><input type="checkbox" name="realizado" ${t.realizado ?? true ? 'checked' : ''}><span class="switch" aria-hidden="true"></span><span>Já foi feita</span></label>
       ${modalFoot(editing ? 'fin-del' : '', t.id)}
     </form>`);
     if (editing) modalDel('transf');
+    const form = document.querySelector('#modal form[data-form="fin-transf"]');
+    if (form) syncTransf(form);
+  }
+
+  // Contas de moedas diferentes: aparece o segundo valor (o que chega), já calculado pela cotação guardada.
+  function syncTransf(form, mexeu = '') {
+    const de = contaById(form.elements.deId.value);
+    const para = contaById(form.elements.paraId.value);
+    const conv = !!de && !!para && (de.moeda || null) !== (para.moeda || null);
+    form.querySelector('[data-conv]').hidden = !conv;
+    form.querySelector('[data-valor-label]').textContent = conv ? `Sai (${simbolo(de.moeda)})` : 'Valor';
+    const h = form.querySelector('.modal-head h2');
+    if (!form.dataset.id) h.textContent = conv ? 'Converter moeda' : 'Transferir entre contas';
+    if (!conv) return;
+    form.querySelector('[data-conv-label]').textContent = `Chega (${simbolo(para.moeda)})`;
+    const vp = form.elements.valorPara;
+    if (mexeu === 'valorPara') vp.dataset.manual = '1';
+    const v = valorDe(form.elements.valor.value);
+    const sabe = (!de.moeda || temCambio(de.moeda)) && (!para.moeda || temCambio(para.moeda));
+    if (!vp.dataset.manual && v > 0 && sabe) vp.value = valorInput(r2((v * cambio(de.moeda)) / cambio(para.moeda)));
+    const c = valorDe(vp.value);
+    const nota = form.querySelector('[data-conv-nota]');
+    if (!(v > 0 && c > 0)) nota.textContent = sabe ? 'O segundo valor vem da cotação guardada; mude se o banco cobrou outro valor.' : 'Digite quanto sai e quanto chega: a cotação fica guardada.';
+    else {
+      // Mostra sempre "1 moeda de fora = tantos reais" (ou, entre duas de fora, uma pela outra).
+      const fora = de.moeda && !para.moeda ? [de.moeda, c / v, null] : !de.moeda ? [para.moeda, v / c, null] : [de.moeda, c / v, para.moeda];
+      nota.textContent = `Cotação desta conversão: ${simbolo(fora[0])} 1 = ${dinReal(fora[1], fora[2])}`;
+    }
   }
 
   function saveTransf(form) {
@@ -1928,9 +2192,17 @@ export function createFin(ctx) {
     const valor = valorDe(f.valor);
     if (!(valor > 0)) return toast('Digite um valor, ex.: 150,00');
     if (!f.deId || !f.paraId || f.deId === f.paraId) return toast('Escolha duas contas diferentes.');
-    const data = { nome: f.nome.trim() || 'Transferência', valor, data: f.data || U.todayStr(), deId: f.deId, paraId: f.paraId, realizado: f.realizado === 'on' };
+    const de = contaById(f.deId);
+    const para = contaById(f.paraId);
+    const conv = (de?.moeda || null) !== (para?.moeda || null);
+    const valorPara = conv ? valorDe(f.valorPara) : null;
+    if (conv && !(valorPara > 0)) return toast(`Digite quanto chega em ${simbolo(para?.moeda)}.`);
+    const nomePadrao = conv ? 'Conversão' : 'Transferência';
+    const data = { nome: f.nome.trim() || nomePadrao, valor, valorPara, data: f.data || U.todayStr(), deId: f.deId, paraId: f.paraId, realizado: f.realizado === 'on' };
     if (!form.dataset.id) data.criadoEm = Date.now();
-    if (!form.dataset.id && fora()) toast(`Transferência de ${brlReal(valor)} salva em Finanças.`);
+    // Conversão nova entre real e outra moeda: a cotação dela passa a valer nos totais.
+    if (conv && !form.dataset.id && (!de.moeda || !para.moeda)) gravaCambio({ [de.moeda || para.moeda]: de.moeda ? valorPara / valor : valor / valorPara });
+    if (!form.dataset.id && fora()) toast(`${nomePadrao} de ${dinReal(valor, de?.moeda)} salva em Finanças.`);
     salvaDoc('transf', form.dataset.id, data);
   }
 
@@ -1953,16 +2225,47 @@ export function createFin(ctx) {
   function openBancos(tipo, dados) {
     bancoPick = { tipo, dados };
     const op = (id, nome, s) => `<button type="button" class="bk-op" data-action="fin-banco-set" data-id="${id}">${s}<span>${esc(nome)}</span></button>`;
+    const meu = `<label class="bk-op bk-up" title="Usar uma imagem sua: o logotipo do banco ou a foto do cartão"><input type="file" accept="image/png,image/jpeg,image/webp" data-fin-banco-img hidden>
+      <span class="bk lg bk-outro" aria-hidden="true">${icon('imagem')}</span><span>Sua imagem</span></label>`;
+    const outro = op('outro', 'Outro', `<span class="bk lg bk-outro" aria-hidden="true">${icon('plus')}</span>`);
     openModal(`<div class="modal-body fin-form fin-bancos">
       ${modalHead(tipo === 'cartao' ? 'De qual banco é o cartão?' : 'Qual é o banco?')}
       <input type="search" data-fin-banco-busca placeholder="Buscar banco…" autocomplete="off" aria-label="Buscar banco">
-      <div class="bk-grade">${BANCOS.map((b) => op(b[0], b[1], selo({ banco: b[0] }, 'lg'))).join('')}${op('outro', 'Outro', `<span class="bk lg bk-outro" aria-hidden="true">${icon('plus')}</span>`)}</div>
+      <div class="bk-lista">${BK_GRUPOS.map(
+        ([g, tit]) => `<section class="bk-sec"><h3>${tit}</h3><div class="bk-grade">${BANCOS.filter((b) => b[6] === g)
+          .map((b) => op(b[0], b[1], selo({ banco: b[0] }, 'lg')))
+          .join('')}${g === 'geral' ? meu + outro : ''}</div></section>`,
+      ).join('')}</div>
     </div>`);
+  }
+  // Imagem do usuário: vira um quadrado de 128 px (corta a sobra) e fica guardada na conta ou no cartão.
+  async function fotoDoArquivo(file) {
+    if (!file) return null;
+    if (!/^image\/(png|jpeg|webp)$/.test(file.type) || file.size > 15e6) return toast('Escolha uma imagem PNG, JPG ou WebP.'), null;
+    try {
+      const bmp = await createImageBitmap(file);
+      const L = 128;
+      const cv = document.createElement('canvas');
+      cv.width = cv.height = L;
+      const g = cv.getContext('2d');
+      g.fillStyle = '#ffffff';
+      g.fillRect(0, 0, L, L);
+      const e = Math.max(L / bmp.width, L / bmp.height);
+      g.imageSmoothingQuality = 'high';
+      g.drawImage(bmp, (L - bmp.width * e) / 2, (L - bmp.height * e) / 2, bmp.width * e, bmp.height * e);
+      bmp.close?.();
+      let url = cv.toDataURL('image/webp', 0.86);
+      if (!url.startsWith('data:image/webp')) url = cv.toDataURL('image/jpeg', 0.86);
+      if (imgOk(url)) return url;
+    } catch {}
+    toast('Não deu para usar essa imagem.');
+    return null;
   }
   const bancoCampo = (x, tipo) => {
     const b = bancoDe(x);
-    return `<div class="bk-campo"><input type="hidden" name="banco" value="${esc(x.banco || '')}">
-      ${selo(x, 'lg')}<span class="grow"><small class="muted">Banco</small><strong>${esc(b ? b[1] : x.banco === 'outro' ? 'Outro' : 'Não escolhido')}</strong></span>
+    const foto = imgOk(x.img);
+    return `<div class="bk-campo"><input type="hidden" name="banco" value="${esc(x.banco || '')}"><input type="hidden" name="img" value="${foto || ''}">
+      ${selo(x, 'lg')}<span class="grow"><small class="muted">Banco</small><strong>${esc(foto ? 'Sua imagem' : b ? b[1] : x.banco === 'outro' ? 'Outro' : 'Não escolhido')}</strong></span>
       <button type="button" class="btn ghost sm" data-action="fin-banco-trocar" data-tipo="${tipo}">${b || x.banco ? 'Trocar' : 'Escolher'}</button></div>`;
   };
 
@@ -1974,6 +2277,11 @@ export function createFin(ctx) {
       <label class="field"><span>Nome</span><input name="nome" required maxlength="60" autocomplete="off" value="${esc(c.nome || '')}" placeholder="Ex.: Nubank, Dinheiro" autofocus></label>
       ${editing ? '' : `<label class="field"><span>Saldo de hoje <em>opcional</em></span><input name="saldo" inputmode="decimal" autocomplete="off" value="${esc(c.saldoDigitado || '')}" placeholder="0,00"><small class="hint">Entra como um lançamento “Saldo inicial”.</small></label>`}
       ${corField(c.cor || CORES[F().contas.length % CORES.length])}
+      <div class="row2">
+        <label class="field"><span>Moeda</span><select name="moeda" data-fin-moeda>${MOEDAS.map((m) => opt(m[0], `${m[1]} (${m[2]})`, c.moeda || 'BRL')).join('')}</select></label>
+        <label class="field" data-cot ${c.moeda ? '' : 'hidden'}><span>Cotação em reais</span><input name="cotacao" inputmode="decimal" autocomplete="off" placeholder="Ex.: 5,40" value="${c.moeda && temCambio(c.moeda) ? esc(String(cambio(c.moeda)).replace('.', ',')) : ''}"></label>
+      </div>
+      <p class="hint" data-cot ${c.moeda ? '' : 'hidden'}>Os valores desta conta ficam nessa moeda. No saldo total ela entra em reais, pela cotação.</p>
       <div class="row2">
         <label class="field"><span>Meta de saldo <em>opcional</em></span><input name="meta" inputmode="decimal" autocomplete="off" value="${valorInput(c.meta)}" placeholder="0,00"></label>
         <label class="field"><span>Até quando <em>opcional</em></span><input type="month" name="metaAte" value="${c.metaAte || ''}" placeholder="AAAA-MM"></label>
@@ -1988,9 +2296,14 @@ export function createFin(ctx) {
   function saveConta(form) {
     const f = Object.fromEntries(new FormData(form));
     const meta = valorDe(f.meta);
-    const data = { nome: f.nome.trim(), cor: f.cor || CORES[0], arquivada: f.arquivada === 'on', meta: meta > 0 && meta <= 1e12 ? r2(meta) : null, metaAte: null, banco: bancoOk(f.banco) };
+    const data = { nome: f.nome.trim(), cor: f.cor || CORES[0], arquivada: f.arquivada === 'on', meta: meta > 0 && meta <= 1e12 ? r2(meta) : null, metaAte: null, banco: bancoOk(f.banco), img: imgOk(f.img), moeda: moedaOk(f.moeda) };
     if (data.meta && mesOk(f.metaAte)) data.metaAte = f.metaAte;
     if (!data.nome) return;
+    if (data.moeda) {
+      const cot = Number(String(f.cotacao || '').trim().replace(/\./g, '').replace(',', '.'));
+      if (cot > 0 && cot < 1e6) gravaCambio({ [data.moeda]: cot });
+      else if (!temCambio(data.moeda)) return toast('Digite a cotação: quanto vale 1 unidade dessa moeda em reais.');
+    }
     const id = form.dataset.id;
     if (id) return salvaDoc('contas', id, data);
     const c = { id: U.newId(), ...data, ordem: F().contas.length };
@@ -2032,7 +2345,7 @@ export function createFin(ctx) {
   function saveCartao(form) {
     const f = Object.fromEntries(new FormData(form));
     const dia = (v, d) => Math.min(31, Math.max(1, Math.round(Number(v) || d)));
-    const data = { nome: f.nome.trim(), limite: valorDe(f.limite) || 0, contaId: f.contaId || null, fecha: dia(f.fecha, 3), venc: dia(f.venc, 10), cor: f.cor || CORES[0], banco: bancoOk(f.banco) };
+    const data = { nome: f.nome.trim(), limite: valorDe(f.limite) || 0, contaId: f.contaId || null, fecha: dia(f.fecha, 3), venc: dia(f.venc, 10), cor: f.cor || CORES[0], banco: bancoOk(f.banco), img: imgOk(f.img) };
     if (!data.nome) return;
     salvaDoc('cartoes', form.dataset.id, data);
   }
@@ -2042,7 +2355,15 @@ export function createFin(ctx) {
     openModal(`<form class="modal-body fin-form" data-form="fin-cat" data-id="${c.id || ''}">
       ${modalHead(editing ? 'Editar descrição' : 'Nova descrição')}
       <label class="field"><span>Nome</span><input name="nome" required maxlength="60" autocomplete="off" value="${esc(c.nome || '')}" placeholder="Ex.: Mercado" autofocus></label>
-      <label class="field"><span>Tipo</span><select name="grupo">${GRUPOS.map(([g, l]) => opt(g, l, c.grupo || 'variavel')).join('')}</select></label>
+      <fieldset class="field fin-tipo"><legend>Tipo</legend>
+        ${[['pos', 'Ganhos', ['entrada', 'aporte']], ['neg', 'Gastos', ['fixo', 'variavel']]]
+          .map(
+            ([cls, tit, gs]) => `<div class="fin-tipo-g ${cls}"><small>${icon(cls === 'pos' ? 'entra' : 'sai')}${tit}</small><div>${gs
+              .map((g) => `<label class="fin-tipo-op"><input type="radio" name="grupo" value="${g}" ${(c.grupo || 'variavel') === g ? 'checked' : ''}><span>${esc(GRUPOS.find((x) => x[0] === g)[1])}</span></label>`)
+              .join('')}</div></div>`,
+          )
+          .join('')}
+      </fieldset>
       <label class="field"><span>Limite por mês <em>opcional</em></span><input name="limite" inputmode="decimal" autocomplete="off" value="${valorInput(c.limite)}" placeholder="0,00">
         <small class="hint">Só para gastos. No Resumo aparece quanto do limite já foi usado no mês, e o app avisa quando passar.</small></label>
       ${editing ? juntarCampo(c) : ''}
@@ -2109,7 +2430,7 @@ export function createFin(ctx) {
       ${modalHead(editing ? 'Editar gasto estimado' : 'Novo gasto estimado')}
       <label class="field"><span>Motivo</span><input name="motivo" required maxlength="80" autocomplete="off" value="${esc(e.motivo || '')}" placeholder="Ex.: Conta de luz" autofocus></label>
       <div class="row2">
-        <label class="field"><span>Valor</span><input name="valor" required inputmode="decimal" autocomplete="off" value="${valorInput(e.valor)}" placeholder="0,00"></label>
+        <label class="field"><span>Valor</span><div class="fin-valor-in"><input name="valor" required inputmode="decimal" autocomplete="off" value="${valorInput(e.valor)}" placeholder="0,00">${calcBtn}</div></label>
         <label class="field"><span>Dia <em>opcional</em></span><input type="number" name="dia" min="1" max="31" inputmode="numeric" value="${Number(e.dia) || ''}"></label>
       </div>
       <div class="row2">
@@ -2131,7 +2452,7 @@ export function createFin(ctx) {
       ${modalHead(`${seta}${editing ? 'Editar assinatura' : 'Nova assinatura'}`)}
       <label class="field"><span>Nome</span><input name="motivo" required maxlength="80" autocomplete="off" value="${esc(e.motivo || '')}" placeholder="Ex.: Vivo, Google Drive" autofocus></label>
       <div class="row2">
-        <label class="field"><span>Valor por mês</span><input name="valor" required inputmode="decimal" autocomplete="off" value="${valorInput(e.valor)}" placeholder="0,00"></label>
+        <label class="field"><span>Valor por mês</span><div class="fin-valor-in"><input name="valor" required inputmode="decimal" autocomplete="off" value="${valorInput(e.valor)}" placeholder="0,00">${calcBtn}</div></label>
         <label class="field"><span>Dia da cobrança</span><input type="number" name="dia" min="1" max="31" inputmode="numeric" value="${Number(e.dia) || ''}"></label>
       </div>
       <div class="row2">
@@ -2386,10 +2707,10 @@ export function createFin(ctx) {
       origem: txt(d.origem, 80),
       conferir: saldo != null && Number.isFinite(Number(saldo)) ? { saldoTotal: Number(saldo) } : null,
       contas: lista(d.contas)
-        .map((c) => ({ nome: txt(c.nome), cor: corOk(c.cor), arquivada: !!c.arquivada, meta: num(c.meta) > 0 ? r2(num(c.meta)) : null, metaAte: mesOk(c.metaAte) ? c.metaAte : null, banco: bancoOk(c.banco) }))
+        .map((c) => ({ nome: txt(c.nome), cor: corOk(c.cor), arquivada: !!c.arquivada, meta: num(c.meta) > 0 ? r2(num(c.meta)) : null, metaAte: mesOk(c.metaAte) ? c.metaAte : null, banco: bancoOk(c.banco), img: imgOk(c.img), moeda: moedaOk(c.moeda) }))
         .filter((c) => c.nome),
       cartoes: lista(d.cartoes)
-        .map((k) => ({ nome: txt(k.nome), limite: Math.max(0, num(k.limite)), conta: txt(k.conta), fecha: dia(k.fecha, 3), venc: dia(k.venc, 10), cor: corOk(k.cor), banco: bancoOk(k.banco) }))
+        .map((k) => ({ nome: txt(k.nome), limite: Math.max(0, num(k.limite)), conta: txt(k.conta), fecha: dia(k.fecha, 3), venc: dia(k.venc, 10), cor: corOk(k.cor), banco: bancoOk(k.banco), img: imgOk(k.img) }))
         .filter((k) => k.nome),
       categorias: lista(d.categorias)
         .map((c) => ({ nome: txt(c.nome), grupo: GRUPOS.some(([g]) => g === c.grupo) ? c.grupo : 'variavel', limite: num(c.limite) > 0 ? r2(num(c.limite)) : null }))
@@ -2471,10 +2792,10 @@ export function createFin(ctx) {
       ops.push({ type: 'set', col: COLS[k], id: d.id, data: d });
     };
     data.contas.forEach((c, ordem) =>
-      add('contas', { id: novo('conta', c.nome), nome: c.nome, cor: c.cor || CORES[ordem % CORES.length], ordem, arquivada: !!c.arquivada, meta: c.meta || null, metaAte: (c.meta && c.metaAte) || null, banco: c.banco || null }),
+      add('contas', { id: novo('conta', c.nome), nome: c.nome, cor: c.cor || CORES[ordem % CORES.length], ordem, arquivada: !!c.arquivada, meta: c.meta || null, metaAte: (c.meta && c.metaAte) || null, banco: c.banco || null, img: c.img || null, moeda: c.moeda || null }),
     );
     (data.cartoes || []).forEach((k, ordem) =>
-      add('cartoes', { id: novo('cartao', k.nome), nome: k.nome, limite: k.limite || 0, contaId: ref('conta', k.conta), fecha: k.fecha || 3, venc: k.venc || 10, cor: k.cor || CORES[0], banco: k.banco || null, ordem }),
+      add('cartoes', { id: novo('cartao', k.nome), nome: k.nome, limite: k.limite || 0, contaId: ref('conta', k.conta), fecha: k.fecha || 3, venc: k.venc || 10, cor: k.cor || CORES[0], banco: k.banco || null, img: k.img || null, ordem }),
     );
     (data.categorias || []).forEach((c, ordem) =>
       add('cats', { id: novo('cat', c.nome), nome: c.nome, grupo: c.grupo || 'variavel', ordem, limite: (c.grupo === 'fixo' || c.grupo === 'variavel') && c.limite ? c.limite : null }),
@@ -2543,6 +2864,10 @@ export function createFin(ctx) {
   // Ações e eventos
   // -------------------------------------------------------------------------
 
+  const abreMeta = (c) => {
+    openConta(c);
+    setTimeout(() => document.querySelector('#modal [name="meta"]')?.focus(), 80);
+  };
   const novoDoc = { tx: openTx, transf: openTransf, contas: openConta, cartoes: openCartao, cats: openCat, estim: openEstim, emp: openEmp };
   const achar = (k, id) => F()[k].find((x) => x.id === id);
 
@@ -2596,16 +2921,17 @@ export function createFin(ctx) {
       render();
     },
     'fin-hora-per': ({ per }) => {
+      if (!PER_HORA.some((p) => p[0] === per)) return;
       S.finHoraPer = per;
       render();
     },
     'fin-hora-cj': ({ cli }) => openCompart(cli),
     // Abre as receitas do cliente no mesmo período da tela "Por hora".
     'fin-hora-cli': ({ cli }) => {
-      const n = PER_HORA.find((p) => p[0] === S.finHoraPer)?.[2] || 1;
+      const p = periodoHora();
       S.finF.receitas = {
         ...S.finF.receitas, cli, q: '', cat: '', multi: false, sel: {},
-        ...(n === 1 ? { per: 'mes' } : { per: 'intervalo', de: `${U.addMonths(S.finMes, 1 - n)}-01`, ate: fimDoMes(S.finMes) }),
+        ...(p.per === 'mes' ? { per: 'mes' } : { per: 'intervalo', de: p.de, ate: p.ate }),
       };
       S.finTab = 'receitas';
       render();
@@ -2652,6 +2978,27 @@ export function createFin(ctx) {
     },
     'fin-edit-transf': ({ id }) => openTransf(achar('transf', id) || {}),
     'fin-new-conta': () => openBancos('conta', {}),
+    // Metas: escolhe a conta (ou cria uma) e abre o formulário dela já no campo da meta.
+    'fin-meta-nova': async () => {
+      if (!(await pronto())) return;
+      const cs = F().contas.filter((c) => !c.arquivada);
+      if (!cs.length) return openBancos('conta', {});
+      if (cs.length === 1) return abreMeta(cs[0]);
+      openMetaNova();
+    },
+    'fin-meta-conta': ({ id }) => {
+      const c = achar('contas', id);
+      if (c) abreMeta(c);
+    },
+    // Converter: transferência entre uma conta em real e uma em outra moeda (o formulário pede os dois valores).
+    'fin-converter': async () => {
+      if (!(await pronto())) return;
+      const cs = F().contas.filter((c) => !c.arquivada);
+      openTransf({ nome: 'Conversão', data: U.todayStr(), deId: cs.find((c) => !c.moeda)?.id, paraId: cs.find((c) => c.moeda)?.id });
+    },
+    'fin-cambio': async () => {
+      if (await pronto()) openCambio();
+    },
     // Escolheu o banco na grade: abre o formulário (o nome já vem do banco quando está vazio ou era o do banco anterior).
     'fin-banco-set': ({ id }) => {
       const p = bancoPick;
@@ -2659,7 +3006,7 @@ export function createFin(ctx) {
       if (!p) return closeModal();
       const b = BANCO.get(id);
       const antes = bancoDe(p.dados);
-      const d = { ...p.dados, banco: bancoOk(id) || 'outro' };
+      const d = { ...p.dados, banco: bancoOk(id) || 'outro', img: null };
       const nomeDe = (x) => (p.tipo === 'cartao' ? `Cartão ${x[1]}` : x[1]);
       if (b && (!String(d.nome || '').trim() || (antes && d.nome.trim() === nomeDe(antes)))) d.nome = nomeDe(b);
       (p.tipo === 'cartao' ? openCartao : openConta)(d);
@@ -2674,8 +3021,8 @@ export function createFin(ctx) {
       openBancos(
         cartao ? 'cartao' : 'conta',
         cartao
-          ? { ...base, nome: f.nome || '', banco: f.banco || null, limite: valorDe(f.limite) || 0, contaId: f.contaId || base.contaId, fecha: f.fecha, venc: f.venc, cor: f.cor || base.cor }
-          : { ...base, nome: f.nome || '', banco: f.banco || null, cor: f.cor || base.cor, meta: valorDe(f.meta) || null, metaAte: f.metaAte || null, arquivada: f.arquivada === 'on', saldoDigitado: f.saldo || '' },
+          ? { ...base, nome: f.nome || '', banco: f.banco || null, img: imgOk(f.img), limite: valorDe(f.limite) || 0, contaId: f.contaId || base.contaId, fecha: f.fecha, venc: f.venc, cor: f.cor || base.cor }
+          : { ...base, nome: f.nome || '', banco: f.banco || null, img: imgOk(f.img), moeda: moedaOk(f.moeda), cor: f.cor || base.cor, meta: valorDe(f.meta) || null, metaAte: f.metaAte || null, arquivada: f.arquivada === 'on', saldoDigitado: f.saldo || '' },
       );
     },
     'fin-graf': ({ tipo }) => {
@@ -2862,6 +3209,7 @@ export function createFin(ctx) {
   const FORMS = {
     'fin-tx': saveTx,
     'fin-transf': saveTransf,
+    'fin-cambio': saveCambio,
     'fin-conta': saveConta,
     'fin-cartao': saveCartao,
     'fin-cat'(form) {
@@ -2932,6 +3280,30 @@ export function createFin(ctx) {
       if (k && box) box.innerHTML = faturaLista(k);
       return true;
     }
+    if (el.matches('[data-fin-transf]')) return syncTransf(el.form, el.dataset.finTransf), true;
+    if (el.matches('[data-fin-moeda]')) {
+      const m = moedaOk(el.value);
+      el.form.querySelectorAll('[data-cot]').forEach((x) => (x.hidden = !m));
+      el.form.elements.cotacao.value = m && temCambio(m) ? String(cambio(m)).replace('.', ',') : '';
+      return true;
+    }
+    if (el.matches('[data-fin-banco-img]')) {
+      fotoDoArquivo(el.files?.[0]).then((url) => {
+        if (!url) return;
+        const p = bancoPick;
+        bancoPick = null;
+        if (!p) return closeModal();
+        (p.tipo === 'cartao' ? openCartao : openConta)({ ...p.dados, banco: 'outro', img: url });
+      });
+      return true;
+    }
+    if (el.matches('[data-fin-hora]')) {
+      if (diaOk(el.value)) S[el.dataset.finHora === 'ate' ? 'finHoraAte' : 'finHoraDe'] = el.value;
+      // Trocou o começo para depois do fim (ou o contrário): o outro lado acompanha.
+      if (diaOk(S.finHoraDe) && diaOk(S.finHoraAte) && S.finHoraDe > S.finHoraAte) S[el.dataset.finHora === 'ate' ? 'finHoraDe' : 'finHoraAte'] = el.value;
+      render();
+      return true;
+    }
     if (el.matches('[data-fin-ext]')) {
       if (!['fonte', 'onde'].includes(el.dataset.finExt)) return true;
       S.finExt[el.dataset.finExt] = el.value;
@@ -2950,13 +3322,16 @@ export function createFin(ctx) {
       return true;
     }
     if (el.matches('[data-fin-parcelas]')) return syncTxForm(el.form), true;
+    if (el.matches('input[data-fin-transf]')) return syncTransf(el.form, el.dataset.finTransf), true;
     if (el.matches('[data-fin-banco-busca]')) {
       const q = norm(el.value.trim());
-      el.closest('.fin-bancos').querySelectorAll('.bk-op').forEach((o) => (o.hidden = !!q && !norm(o.textContent).includes(q)));
+      const box = el.closest('.fin-bancos');
+      box.querySelectorAll('.bk-op').forEach((o) => (o.hidden = !!q && !norm(o.textContent).includes(q)));
+      box.querySelectorAll('.bk-sec').forEach((s) => (s.hidden = ![...s.querySelectorAll('.bk-op')].some((o) => !o.hidden)));
       return true;
     }
     return false;
   }
 
-  return { view, ACTIONS, FORMS, onChange, onInput, importar, backup, reset: () => ((S.fin = null), (carregando = null)) };
+  return { view, depois: arrumar, ACTIONS, FORMS, onChange, onInput, importar, backup, reset: () => ((S.fin = null), (carregando = null)) };
 }

@@ -56,6 +56,7 @@ const DEFAULT_PROFILE = {
   finVerContas: true, // lista de contas
   finVerGraf: true, // gráfico de gastos e ganhos
   finVerBalanco: true, // balanço do ano
+  finCambio: {}, // cotação das moedas das contas, em reais (ex.: { USD: 5.4 })
 };
 const PALETA = ['#6366f1', '#8b5cf6', '#ec4899', '#ef4444', '#f97316', '#eab308', '#22c55e', '#14b8a6', '#0ea5e9', '#64748b'];
 const DURACOES = [15, 30, 45, 60, 90, 120, 180, 240];
@@ -621,6 +622,7 @@ function render() {
   const view = $('#view');
   try {
     view.innerHTML = VIEWS[r]();
+    if (r === 'financas') FIN.depois(view);
   } catch (err) {
     // Um registro fora do formato não pode deixar a tela em branco nem travar o resto do app.
     console.error(err);
@@ -1213,8 +1215,9 @@ function viewPainel() {
       }</li>`;
   };
   const clis = startClients();
+  const wcat = catById(workCatId());
   const cliCard = `<section class="card start-card cli-card">
-    <h2 class="card-title">${icon('clientes')}Clientes<span class="grow"></span>
+    <h2 class="card-title cat-t" style="--c:${workColor()}">${icon(wcat ? catIcone(wcat) : 'clientes')}Clientes<span class="grow"></span>
       <button type="button" class="icon-btn sm" data-action="new-client" aria-label="Novo cliente" title="Novo cliente">${icon('plus')}</button></h2>
     ${
       clis.length
@@ -1225,7 +1228,7 @@ function viewPainel() {
   const listCards = listCats()
     .map(
       (cat) => `<section class="card start-card">
-      <h2 class="card-title">${icon('diario')}${esc(cat.nome)}<span class="grow"></span>
+      <h2 class="card-title cat-t" style="--c:${cat.cor}">${icon(catIcone(cat))}${esc(cat.nome)}<span class="grow"></span>
         <button type="button" class="icon-btn sm" data-action="edit-cat" data-id="${cat.id}" aria-label="Editar a lista de ${esc(cat.nome)}" title="Adicionar ou mudar a lista">${icon('plus')}</button></h2>
       <ul class="starts">${itensOf(cat)
         .map((it) => startRow({ nome: it.nome, cor: cat.cor, pred: (t) => t.categoriaId === cat.id && t.itemId === it.id, attrs: `data-cat="${cat.id}" data-item="${it.id}"` }))
@@ -1274,17 +1277,19 @@ function viewPainel() {
       ${prox ? blockLine(prox) : '<p class="muted">Nada mais com horário hoje.</p>'}
     </section>
     <section class="card week">
-      <h2 class="card-title">${icon('calendario')}Últimos 7 dias</h2>
+      <header class="week-head"><h2 class="card-title">${icon('calendario')}Últimos 7 dias</h2>
+        ${media === null ? '' : `<span class="week-media" title="Média das tarefas concluídas nos dias com tarefa"><strong>${media}%</strong><small>média</small></span>`}</header>
       <div class="week-bars">${week
         .map((d, i) => {
           const s = weekStats[i];
           return `<button type="button" class="wb${d === today ? ' today' : ''}" data-action="cal-open" data-date="${d}"
             title="${esc(U.fmtDiaLongo(d))}${s ? `: ${s.done}/${s.total}` : ''}">
+            <span class="wb-n">${s && s.total ? `${s.done}/${s.total}` : '–'}</span>
             <span class="wb-track"><i style="height:${s ? s.pct : 0}%"></i></span>
             <span class="wb-label">${U.DIAS_CURTO[U.weekdayOf(d)]}</span></button>`;
         })
         .join('')}</div>
-      <p class="muted sm">${media === null ? '&nbsp;' : `Média de ${media}% das tarefas concluídas`}</p>
+      <p class="muted sm">Em cima de cada barra: tarefas feitas e o total do dia.</p>
     </section>
     ${cliCard}
     <div class="dash-lists">${listCards}</div>
@@ -1798,6 +1803,39 @@ function viewClientes() {
   }`;
 }
 
+// Ícone da categoria: o escolhido no formulário ou, sem escolha, um palpite pelo nome.
+const CAT_ICONES = [
+  ['clientes', 'Trabalho'], ['formatura', 'Estudos'], ['livro', 'Leitura'], ['cruz', 'Religião'], ['maos', 'Ajuda'], ['coracao', 'Coração'],
+  ['halter', 'Treino'], ['casa', 'Casa'], ['pessoas', 'Pessoas'], ['garfo', 'Comida'], ['carrinho', 'Compras'], ['carro', 'Carro'],
+  ['aviao', 'Viagem'], ['financas', 'Dinheiro'], ['codigo', 'Código'], ['camera', 'Foto'], ['video', 'Vídeo'], ['paleta', 'Arte'],
+  ['musica', 'Música'], ['jogo', 'Jogo'], ['pata', 'Pet'], ['planta', 'Planta'], ['sol', 'Sol'], ['lua', 'Sono'],
+  ['lampada', 'Ideia'], ['globo', 'Mundo'], ['telefone', 'Celular'], ['estrela', 'Estrela'], ['sorriso', 'Pessoal'], ['bandeira', 'Meta'],
+  ['presente', 'Presente'], ['alvo', 'Foco'], ['nota', 'Nota'], ['calendario', 'Agenda'], ['cronometro', 'Tempo'], ['sparkle', 'Brilho'],
+];
+const CAT_PALPITE = [
+  [/trabalh|client|servic|freela|emprego/, 'clientes'],
+  [/relig|igreja|deus|oracao|biblia|espirit/, 'cruz'],
+  [/estud|curso|faculdade|escola|aula/, 'formatura'],
+  [/leitura|livro/, 'livro'],
+  [/saude|treino|academia|exercicio|esporte|corrida/, 'halter'],
+  [/relacion|namor|amor|casal/, 'coracao'],
+  [/famil|amig|pessoas/, 'pessoas'],
+  [/casa|lar|domest|limpeza/, 'casa'],
+  [/comida|cozinh|aliment|refeic/, 'garfo'],
+  [/financ|dinheiro/, 'financas'],
+  [/lazer|jogo|game|divers/, 'jogo'],
+  [/music/, 'musica'],
+  [/viag/, 'aviao'],
+  [/sono|dormir|descans/, 'lua'],
+  [/projeto|ideia/, 'lampada'],
+  [/pessoal/, 'sorriso'],
+];
+const catIcone = (c) => {
+  if (c && CAT_ICONES.some((x) => x[0] === c.icone)) return c.icone;
+  const n = norm(c?.nome || '');
+  return CAT_PALPITE.find(([re]) => re.test(n))?.[1] || 'categorias';
+};
+
 function viewCategorias() {
   const lista = ativas();
   const rows = lista
@@ -1805,7 +1843,7 @@ function viewCategorias() {
       const nCli = S.clients.length;
       const nRec = S.recurring.filter((x) => x.categoriaId === c.id).length;
       return `<li class="cat-row" style="--c:${c.cor}">
-        <span class="swatch"></span>
+        <span class="swatch ic">${icon(catIcone(c))}</span>
         <div class="cat-info"><strong>${esc(c.nome)}</strong>
           <small class="muted">${nRec} tarefa${nRec === 1 ? '' : 's'} fixa${nRec === 1 ? '' : 's'}${isWork(c.id) ? ` · ${nCli} cliente${nCli === 1 ? '' : 's'}` : ''}</small>
           ${itensOf(c).length ? `<span class="serv-chips cat-itens">${itensOf(c).map((i) => `<span class="chip">${esc(i.nome)}</span>`).join('')}</span>` : ''}</div>
@@ -3512,6 +3550,8 @@ async function planImport(data) {
     const nome = typeof c === 'string' ? c : c?.nome;
     const cat = getCat(nome, c?.cor);
     if (!cat) { plan.erros.push('Categoria sem nome ignorada.'); continue; }
+    // Ícone: só vale um da lista do app, e só entra em categoria criada por esta importação.
+    if (plan.cats.includes(cat) && CAT_ICONES.some(([id]) => id === c?.icone)) cat.icone = c.icone;
     const itens = listaTxt(c?.itens ?? c?.lista);
     const subs = listaTxt(c?.subtarefas);
     if (itens.length || subs.length) {
@@ -3777,7 +3817,7 @@ async function exportData() {
     versao: 1,
     exportadoEm: new Date().toISOString(),
     categorias: S.categories.map((c) =>
-      limpa({ nome: c.nome, cor: c.cor, itens: itensOf(c).length ? itensOf(c).map((i) => i.nome) : null, subtarefas: subsOf(c).length ? subsOf(c) : null }),
+      limpa({ nome: c.nome, cor: c.cor, icone: c.icone || null, itens: itensOf(c).length ? itensOf(c).map((i) => i.nome) : null, subtarefas: subsOf(c).length ? subsOf(c) : null }),
     ),
     clientes: S.clients.map((c) =>
       limpa({
@@ -4358,6 +4398,11 @@ function openCatForm(c) {
         ${PALETA.map((p) => `<label class="sw" style="--c:${p}"><input type="radio" name="cor" value="${p}" ${p === cor ? 'checked' : ''} aria-label="${p}"><span></span></label>`).join('')}
         <label class="sw custom" style="--c:${custom ? cor : '#888888'}"><input type="radio" name="cor" value="custom" ${custom ? 'checked' : ''} aria-label="Outra cor"><span></span>
           <input type="color" name="corLivre" value="${custom ? cor : '#888888'}" aria-label="Escolher outra cor"></label>
+      </div>
+    </fieldset>
+    <fieldset class="field"><legend>Ícone</legend>
+      <div class="ic-pick">
+        ${CAT_ICONES.map(([n, l]) => `<label class="ic-op" title="${l}"><input type="radio" name="icone" value="${n}" ${n === catIcone(c) ? 'checked' : ''} aria-label="${l}"><span>${icon(n)}</span></label>`).join('')}
       </div>
     </fieldset>
     ${
@@ -5008,7 +5053,7 @@ const FORMS = {
 
   cat(form) {
     const f = formData(form);
-    const data = { nome: f.nome.trim(), cor: f.cor === 'custom' ? f.corLivre : f.cor };
+    const data = { nome: f.nome.trim(), cor: f.cor === 'custom' ? f.corLivre : f.cor, icone: CAT_ICONES.some((x) => x[0] === f.icone) ? f.icone : null };
     if (!isCor(data.cor)) data.cor = PALETA[0];
     if (!data.nome) return;
     const id = form.dataset.id;

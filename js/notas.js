@@ -476,14 +476,20 @@ export function createNotas(ctx) {
     const trecho = base ? (de > 0 ? '…' : '') + base.slice(de, ate) + (ate < base.length ? '…' : '') : '';
     const d = dataDe(e);
     const rel = U.relativo(d);
-    const n = anexosDe(e).length;
+    const anx = anexosDe(e);
+    const n = anx.length;
+    // Post-it: a cor vem do primeiro anexo (PDF vermelho, imagem azul...); só texto fica amarelo.
+    const tp = n ? tipoArq(anx[0]) : null;
+    const TP_ICONE = { pdf: 'arquivo', img: 'imagem', vid: 'video', doc: 'arquivo', xls: 'tabela', ppt: 'arquivo', out: 'clipe' };
+    const selo = tp ? `<span class="pi-tipo">${icon(TP_ICONE[tp[0]] || 'clipe')}${esc(tp[1])}${n > 1 ? ` +${n - 1}` : ''}</span>` : '';
     const g = grupo ? grupoDe(e.grupoId) : null;
     const sel = S.notaSel;
     const marcada = !!sel?.has(e.id);
-    return `<li><button type="button" class="journal-item${e.id === S.notaId ? ' on' : ''}${marcada ? ' sel' : ''}" data-id="${esc(e.id)}"
+    return `<li><button type="button" class="journal-item tp-${tp ? tp[0] : 'txt'}${e.id === S.notaId ? ' on' : ''}${marcada ? ' sel' : ''}" data-id="${esc(e.id)}"
       ${sel ? `data-action="nota-marca" aria-pressed="${marcada}"` : 'data-action="nota-open" draggable="true"'}>
       ${sel ? `<span class="journal-check" aria-hidden="true">${marcada ? icon('check') : ''}</span>` : ''}
       <span class="journal-corpo">
+        ${selo}
         <span class="journal-tit">${esc(tituloDe(e))}</span>
         ${trecho ? `<span class="journal-snippet">${esc(trecho)}</span>` : ''}
         <span class="journal-date"><span class="journal-criada" title="Data em que a anotação foi criada">${/^(Hoje|Ontem)$/.test(rel) ? rel : esc(criadaTxt(e))}</span>${n ? ` · ${icon('clipe')}${n}` : ''}${g ? ` · ${icon('pasta')}${esc(g.nome)}` : ''}</span>

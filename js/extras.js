@@ -406,20 +406,57 @@ export function createExtras(ctx) {
     mostra();
   }
 
+  const calcCorpo = () => `<div class="calc-tela" aria-live="polite"><div class="calc-expr" data-calc-expr> </div><div class="calc-res" data-calc-res>0</div></div>
+      <div class="calc-teclas">${TECLAS.map(([k, l, c]) => `<button type="button" class="calc-k${c ? ` ${c}` : ''}" data-action="calc-k" data-k="${k}" aria-label="${l === '⌫' ? 'Apagar' : l}">${l}</button>`).join('')}</div>`;
+
   function openCalc() {
     conta = '';
     acabou = false;
+    calcAlvo = null;
     openModal(`<div class="modal-body calc" data-calc>
       ${modalHead(`${icon('calc')}Calculadora`)}
-      <div class="calc-tela" aria-live="polite"><div class="calc-expr" data-calc-expr> </div><div class="calc-res" data-calc-res>0</div></div>
-      <div class="calc-teclas">${TECLAS.map(([k, l, c]) => `<button type="button" class="calc-k${c ? ` ${c}` : ''}" data-action="calc-k" data-k="${k}" aria-label="${l === '⌫' ? 'Apagar' : l}">${l}</button>`).join('')}</div>
+      ${calcCorpo()}
       <button type="button" class="btn ghost sm calc-copiar" data-action="calc-copiar">Copiar resultado</button>
     </div>`);
   }
 
+  // Calculadora dentro de um formulário (Finanças): abre logo abaixo do valor e devolve o resultado para o campo.
+  let calcAlvo = null;
+  function calcNoForm(el) {
+    const campo = el.closest('.fin-valor-in')?.querySelector('input');
+    const form = el.closest('form');
+    if (!campo || !form) return;
+    const aberta = form.querySelector('[data-calc-in]');
+    if (aberta) {
+      aberta.remove();
+      calcAlvo = null;
+      return;
+    }
+    if (campo.readOnly) return toast('Este valor é a soma dos gastos de baixo.');
+    calcAlvo = campo;
+    // Começa a conta com o que já está no campo.
+    let v = campo.value.trim().replace(/[^\d.,]/g, '');
+    if (v.includes(',')) v = v.replace(/\./g, '');
+    else v = v.replace('.', ',');
+    conta = /^\d+(,\d+)?$/.test(v) ? v.replace(/,0+$/, '') : '';
+    acabou = false;
+    const box = document.createElement('div');
+    box.className = 'calc calc-in';
+    box.dataset.calc = '';
+    box.dataset.calcIn = '';
+    box.innerHTML = `${calcCorpo()}<div class="btn-row"><button type="button" class="btn ghost sm" data-action="calc-in-fechar">Fechar</button>
+      <button type="button" class="btn primary sm" data-action="calc-usar">${icon('check')}Usar este valor</button></div>`;
+    (el.closest('.row2') || el.closest('.field')).after(box);
+    mostra();
+    box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
+
   // Teclado do computador também funciona enquanto a calculadora está aberta.
   document.addEventListener('keydown', (e) => {
-    if (!document.querySelector('#modal[open] [data-calc]') || e.ctrlKey || e.metaKey || e.altKey) return;
+    const calc = document.querySelector('#modal[open] [data-calc]');
+    if (!calc || e.ctrlKey || e.metaKey || e.altKey) return;
+    // Dentro de um formulário, o teclado só vale para a calculadora quando o foco está nela (os campos continuam digitando normal).
+    if (calc.hasAttribute('data-calc-in') && !(calc.contains(e.target) || e.target === document.body)) return;
     const mapa = { Enter: '=', '=': '=', Backspace: 'bk', Delete: 'C', '.': ',', ',': ',', x: '*', X: '*', '*': '*', '/': '/', '+': '+', '-': '-', '%': '%' };
     const k = /^\d$/.test(e.key) ? e.key : mapa[e.key];
     if (!k) return;
@@ -475,6 +512,25 @@ export function createExtras(ctx) {
     },
     'calc-open': () => openCalc(),
     'calc-k': ({ k }) => tecla(k),
+    'calc-in': (_, el) => calcNoForm(el),
+    'calc-in-fechar': (_, el) => {
+      el.closest('[data-calc-in]')?.remove();
+      calcAlvo = null;
+    },
+    'calc-usar': (_, el) => {
+      let v = null;
+      try {
+        v = avaliar(conta);
+      } catch {}
+      if (v === null || !Number.isFinite(v) || v <= 0) return toast('Faça a conta primeiro.');
+      const campo = calcAlvo;
+      el.closest('[data-calc-in]')?.remove();
+      calcAlvo = null;
+      if (!campo?.isConnected) return;
+      campo.value = (Math.round(v * 100) / 100).toFixed(2).replace('.', ',');
+      campo.dispatchEvent(new Event('input', { bubbles: true }));
+      campo.focus();
+    },
     'calc-copiar': async () => {
       let v = null;
       try {
