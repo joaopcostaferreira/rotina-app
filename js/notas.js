@@ -595,11 +595,19 @@ export function createNotas(ctx) {
     const el = $('#doc-frente');
     if (el && docDe(e)) el.innerHTML = docMiolo(e, '', true);
   };
+  // Na lista, os documentos ficam em dois blocos: pessoa física (com os passaportes) e pessoa jurídica.
+  // Na janela "Novo documento" os passaportes continuam à parte, porque são muitos tipos.
+  const DOC_BLOCOS = [['pf', 'Documentos PF', 'pessoa'], ['pj', 'Documentos PJ', 'predio']];
+  function docsHTML(docs, comTitulo) {
+    const partes = DOC_BLOCOS.map(([b, nome, ic]) => [nome, ic, docs.filter((e) => (docDe(e)[3] === 'pj' ? 'pj' : 'pf') === b)]).filter((x) => x[2].length);
+    const titulo = comTitulo || partes.length > 1;
+    return partes.map(([nome, ic, lista]) => `${titulo ? `<h2 class="journal-sec">${icon(ic)}${nome}</h2>` : ''}<ul class="doc-list">${lista.map(docHTML).join('')}</ul>`).join('');
+  }
   // Numa lista, os documentos vêm antes das anotações, cada um na sua grade.
   function blocosHTML(lista, opt) {
     const docs = lista.filter(docDe);
     const nts = lista.filter((e) => !docDe(e));
-    return `${docs.length ? `${nts.length ? `<h2 class="journal-sec">${icon('identidade')}Documentos</h2>` : ''}<ul class="doc-list">${docs.map(docHTML).join('')}</ul>` : ''}
+    return `${docsHTML(docs, nts.length > 0)}
       ${nts.length ? `${docs.length ? `<h2 class="journal-sec">${icon('diario')}Anotações</h2>` : ''}<ul class="journal-list" id="journal-list">${listaHTML(nts, opt)}</ul>` : ''}`;
   }
 
@@ -665,7 +673,7 @@ export function createNotas(ctx) {
           })
           .join('')}
       </ul>
-      ${docsS.length ? `<h2 class="journal-sec">${icon('identidade')}Documentos</h2><ul class="doc-list">${docsS.map(docHTML).join('')}</ul>` : ''}
+      ${docsHTML(docsS, true)}
       ${notasS.length && (gs.length || docsS.length) ? `<h2 class="journal-sec">${icon('diario')}${gs.length ? 'Fora de grupos' : 'Anotações'}</h2>` : ''}
       ${notasS.length
         ? `<ul class="journal-list" id="journal-list">${listaHTML(notasS)}</ul>`
