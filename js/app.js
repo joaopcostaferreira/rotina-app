@@ -1074,7 +1074,7 @@ const nomeTxt = (t) => {
 };
 const nomeHTML = (t) => {
   const { cat, resto } = nomePartes(t);
-  if (cat && resto) return `${esc(cat)}<i class="t-dot" aria-hidden="true"></i>${esc(resto)}`;
+  if (cat && resto) return `<span class="t-cat">${esc(cat)}</span><i class="t-dot" aria-hidden="true"></i>${esc(resto)}`;
   return esc(cat || resto || t.titulo || '');
 };
 
@@ -1388,6 +1388,8 @@ const agoraHTML = () =>
 // As horas com tarefa ficam altas (cabem os botões) e as horas vazias ficam baixinhas.
 const ALTURA_HORA_CHEIA = 150; // px por hora com tarefa (15 min = 37 px)
 const ALTURA_HORA_VAZIA = 34; // px por hora sem nada
+// Nenhum bloco fica mais baixo que isso. No celular o nome ocupa a largura toda, em até 2 linhas, e os botões vão para baixo.
+const alturaMinBloco = () => (window.innerWidth <= 560 ? 78 : 64);
 
 function blockTools(t, { compact = false } = {}) {
   const pedir = S.pedirConclusao === t.id && !t.concluido;
@@ -1489,21 +1491,38 @@ function viewHoje() {
     end = Math.max(end, Math.min(24 * 60, Math.ceil(x.e / 60) * 60));
   }
 
-  // Altura de cada hora e a posição (px) de cada minuto.
-  const hours = [];
+  // A agenda é cortada em trechos (as horas cheias e o começo e o fim de cada bloco), cada um com a sua altura.
+  // Tarefa curta (15 min, ou cortada pela meia-noite) ficaria um risco: os trechos dela esticam até caber o nome.
+  const horaCheia = (h) => items.some((x) => x.s < h + 60 && x.e > h);
+  const cortes = [...new Set([...Array.from({ length: (end - start) / 60 + 1 }, (_, i) => start + i * 60), ...items.flatMap((x) => [x.s, x.e])])]
+    .filter((m) => m >= start && m <= end)
+    .sort((a, b) => a - b);
+  const trechos = [];
+  for (let i = 0; i < cortes.length - 1; i++) {
+    const a = cortes[i];
+    const b = cortes[i + 1];
+    trechos.push({ a, b, alt: ((b - a) / 60) * (horaCheia(Math.floor(a / 60) * 60) ? ALTURA_HORA_CHEIA : ALTURA_HORA_VAZIA) });
+  }
+  const minBloco = alturaMinBloco();
+  for (const x of items) {
+    const meus = trechos.filter((t) => t.a >= x.s && t.b <= x.e);
+    const soma = meus.reduce((n, t) => n + t.alt, 0);
+    if (soma > 0 && soma < minBloco) meus.forEach((t) => (t.alt *= minBloco / soma));
+  }
   let top = 0;
-  for (let h = start; h < end; h += 60) {
-    const cheia = items.some((x) => x.s < h + 60 && x.e > h);
-    const alt = cheia ? ALTURA_HORA_CHEIA : ALTURA_HORA_VAZIA;
-    hours.push({ h, top, alt });
-    top += alt;
+  for (const t of trechos) {
+    t.top = top;
+    top += t.alt;
   }
   const total = top;
   const y = (min) => {
     if (min >= end) return total;
-    const hr = hours[Math.max(0, Math.floor((min - start) / 60))];
-    return hr.top + ((min - hr.h) / 60) * hr.alt;
+    if (min <= start) return 0;
+    const t = trechos.find((x) => min < x.b);
+    return t.top + ((min - t.a) / (t.b - t.a)) * t.alt;
   };
+  const hours = [];
+  for (let h = start; h < end; h += 60) hours.push({ h, top: y(h), free: !horaCheia(h) });
 
   // Distribui em colunas os blocos que se sobrepõem.
   let cluster = [];
@@ -1529,11 +1548,11 @@ function viewHoje() {
       const cli = cliById(t.clienteId);
       const isNow = isToday && s <= now && now < e;
       const altura = y(e) - y(s);
-      const short = altura < 60;
+      const short = altura < 60; // com a altura mínima, só acontece por arredondamento
       const late = isLate(t);
       const sub = [vinda ? `começou ${U.relativo(t.data).toLowerCase()}` : '', late ? 'Atrasada' : '', t.naoFeito ? 'Não feito' : ''].filter(Boolean).join(' · ');
       const quando = vinda ? `${U.fromMin(s)}–${sp.aberto ? 'agora' : minTxt(e)}` : cortado ? `${minTxt(s)}–${minTxt(e)}` : spanTxt(sp);
-      return `<div class="block${t.concluido ? ' done' : ''}${t.naoFeito ? ' nf' : ''}${isNow ? ' is-now' : ''}${short ? ' short' : ''}${late ? ' late' : ''}${isRunning(t) ? ' running' : ''}${cols > 1 ? ' narrow' : ''}"
+      return `<div class="block${t.concluido ? ' done' : ''}${t.naoFeito ? ' nf' : ''}${isNow ? ' is-now' : ''}${short ? ' short' : ''}${late ? ' late' : ''}${isRunning(t) ? ' running' : ''}${cols > 1 ? ' narrow' : ''}${cols > 1 && altura < 104 ? ' baixo' : ''}"
         style="--c:${colorOf(t)};top:${y(s)}px;height:${altura}px;left:calc(${col} / ${cols} * 100%);width:calc(100% / ${cols})">
         <button type="button" class="check b-check" role="checkbox" aria-checked="${!!t.concluido}" aria-label="Concluir ${esc(t.titulo)}"
           data-action="toggle" data-id="${t.id}" data-date="${t.data}">${icon('check')}</button>
@@ -1548,7 +1567,7 @@ function viewHoje() {
     .join('');
 
   const hourLines = hours
-    .map(({ h, top: tp, alt }) => `<div class="hour${alt === ALTURA_HORA_VAZIA ? ' free' : ''}" style="top:${tp}px"><span>${U.fromMin(h)}</span></div>`)
+    .map(({ h, top: tp, free }) => `<div class="hour${free ? ' free' : ''}" style="top:${tp}px"><span>${U.fromMin(h)}</span></div>`)
     .join('') + `<div class="hour" style="top:${total}px"><span>${U.fromMin(end)}</span></div>`;
   const nowLine =
     isToday && now >= start && now <= end
@@ -1881,6 +1900,25 @@ function openGcalRegra(k) {
 function gcalPede(extra = {}) {
   S.profile.gcalPedir = Date.now();
   persist(db.setProfile({ ...extra, gcalPedir: S.profile.gcalPedir }));
+  gcalEspera();
+}
+// Depois de um pedido ao robô: olha o estado da leitura (1 leitura do banco a cada 20 s, por até 8 min) e,
+// quando a agenda foi lida, mostra o que chegou sem a pessoa precisar tocar em nada.
+let gcalTimer = 0;
+function gcalEspera() {
+  clearInterval(gcalTimer);
+  const pedido = S.profile.gcalPedir;
+  let n = 0;
+  gcalTimer = setInterval(async () => {
+    if (++n > 24 || !S.user || S.profile.gcalPedir !== pedido) return clearInterval(gcalTimer);
+    if (document.hidden) return;
+    const est = await db.get('agendaSync', 'estado').catch(() => null);
+    if (!(Number(est?.em) > pedido - 5000) || S.profile.gcalPedir !== pedido) return;
+    clearInterval(gcalTimer);
+    S.gcalFut = null;
+    if (modal.open) recarregarDias = true;
+    else recarregaDias();
+  }, 20000);
 }
 // As tarefas da agenda daqui para a frente em que a pessoa ainda não mexeu: só essas uma regra muda ou tira.
 async function gcalIntocadas(filtro) {

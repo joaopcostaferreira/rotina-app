@@ -7241,3 +7241,56 @@ button.doc-card:focus-visible { outline: 3px solid var(--accent); outline-offset
 .ga-passos strong { color: var(--text); font-weight: 600; }
 .ga-btns { display: flex; flex-wrap: wrap; gap: 8px; }
 .ga-intro { margin: 0 0 12px; }
+
+/* v59: agenda do dia no celular. O nome da tarefa ocupa a largura toda (até 2 linhas); o horário e os botões ficam embaixo. */
+@media (max-width: 560px) {
+  .block:not(.narrow) {
+    display: grid;
+    grid-template-columns: 22px minmax(0, auto) minmax(0, 1fr) auto;
+    grid-template-rows: auto auto;
+    align-content: start;
+    align-items: center;
+    column-gap: 8px;
+    row-gap: 2px;
+  }
+  .block:not(.narrow) .b-text { display: contents; }
+  .block:not(.narrow) .b-check { grid-column: 1; grid-row: 1; align-self: start; }
+  .block:not(.narrow) .block-title {
+    grid-column: 2 / -1;
+    grid-row: 1;
+    min-width: 0;
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow-wrap: anywhere;
+  }
+  .block:not(.narrow) .block-time { grid-column: 1 / 3; grid-row: 2; min-width: 0; }
+  /* O aviso ("Atrasada") some inteiro quando não cabe, em vez de aparecer cortado */
+  .block:not(.narrow) .block-sub {
+    grid-column: 3;
+    grid-row: 2;
+    min-width: 0;
+    display: flex;
+    flex-wrap: wrap;
+    height: 15px;
+    line-height: 15px;
+    overflow: hidden;
+    white-space: nowrap;
+    font-size: 11.5px;
+  }
+  .block:not(.narrow) .block-sub::before { content: ''; width: 0; height: 15px; }
+  .block:not(.narrow) .b-tools { grid-column: 4; grid-row: 2; }
+}
+/* v59: tarefas lado a lado. No celular o nome vem sem a categoria (a cor já diz). No cartão baixo, os botões saem no celular (tocar no nome abre o cronômetro e as notas) e ficam à direita no computador. */
+@media (max-width: 560px) {
+  .block.narrow .t-cat, .block.narrow .t-dot { display: none; }
+}
+@media (max-width: 899px) {
+  .block.narrow.baixo .b-tools:not(:has(.timer.running)) { display: none; }
+}
+@media (min-width: 900px) {
+  .block.narrow.baixo { flex-wrap: nowrap; }
+  .block.narrow.baixo .b-text { flex: 1 1 0; }
+  .block.narrow.baixo .b-tools { flex: none; flex-wrap: nowrap; margin-left: auto; }
+}
