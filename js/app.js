@@ -1872,6 +1872,8 @@ const haQuanto = (ms) => {
   return min < 1 ? 'agora' : min < 60 ? `há ${min} min` : min < 1440 ? `há ${Math.round(min / 60)} h` : `há ${Math.round(min / 1440)} dia${min >= 2160 ? 's' : ''}`;
 };
 const gcalLidaTxt = (f) => (f.lida ? `Lida ${haQuanto(f.lida)}.` : 'Ainda não foi lida: a primeira vez leva alguns minutos.');
+// Enquanto o robô não respondeu a um pedido: o aviso de "buscando" no lugar da hora da última leitura (v62).
+const gcalBuscaTxt = () => '<span class="ga-busca"><i class="ga-gira"></i>Buscando… até 5 min</span>';
 const gcalErros = (f) => S.profile.gcal.filter((a) => f.erro[a.id]).map((a) => a.nome || 'Agenda');
 
 function rotinaAgenda() {
@@ -1917,8 +1919,8 @@ function rotinaAgenda() {
   const fora = todos.filter((g) => regras.get(g.k)?.off);
   const erros = gcalErros(f);
   return `<div class="ga-topo">
-      <p class="muted sm">${gcalLidaTxt(f)}</p>
-      <button type="button" class="btn ghost sm" data-action="gcal-pedir">Buscar agora</button>
+      <p class="muted sm">${gcalBusca ? gcalBuscaTxt() : gcalLidaTxt(f)}</p>
+      <button type="button" class="btn ghost sm" data-action="gcal-pedir"${gcalBusca ? ' disabled' : ''}>Buscar agora</button>
     </div>
     ${erros.length ? `<p class="ga-erro">Não consegui ler: ${erros.map(esc).join(', ')}. Confira em <a href="#/ajustes" data-action="aj-aba" data-aba="dia">Ajustes</a>.</p>` : ''}
     ${
@@ -2020,17 +2022,29 @@ function gcalPede(extra = {}) {
 }
 // Depois de um pedido ao robô: olha o estado da leitura (1 leitura do banco a cada 20 s, por até 8 min) e,
 // quando a agenda foi lida, mostra o que chegou sem a pessoa precisar tocar em nada.
+// Enquanto espera, `gcalBusca` guarda a hora do pedido: a tela mostra "Buscando…" e, no fim, sai um aviso (v62).
 let gcalTimer = 0;
+let gcalBusca = 0;
 function gcalEspera() {
   clearInterval(gcalTimer);
   const pedido = S.profile.gcalPedir;
+  gcalBusca = S.profile.gcal.length ? pedido : 0; // sem agenda ligada não há o que esperar
+  if (!gcalBusca) return;
   let n = 0;
+  const fim = (msg) => {
+    clearInterval(gcalTimer);
+    if (gcalBusca !== pedido) return false;
+    gcalBusca = 0;
+    if (msg) toast(msg);
+    return true;
+  };
   gcalTimer = setInterval(async () => {
-    if (++n > 24 || !S.user || S.profile.gcalPedir !== pedido) return clearInterval(gcalTimer);
+    if (!S.user || S.profile.gcalPedir !== pedido) return fim('');
     if (document.hidden) return;
+    if (++n > 24) return fim('A agenda ainda não respondeu. Tente de novo daqui a pouco.') && !modal.open && render();
     const est = await db.get('agendaSync', 'estado').catch(() => null);
     if (!(Number(est?.em) > pedido - 5000) || S.profile.gcalPedir !== pedido) return;
-    clearInterval(gcalTimer);
+    if (!fim('Agenda atualizada.')) return;
     S.gcalFut = null;
     if (modal.open) recarregarDias = true;
     else recarregaDias();
@@ -2069,7 +2083,7 @@ function gcalCard() {
       <button type="button" class="btn soft" data-action="gcal-nova">${icon('plus')}Agenda</button>
       ${ags.length ? '<button type="button" class="btn ghost" data-action="rotina-agenda">Ver o que vem</button>' : ''}
     </div>
-    ${ags.length && f ? `<p class="hint">${gcalLidaTxt(f)}</p>` : ''}
+    ${ags.length && (gcalBusca || f) ? `<p class="hint">${gcalBusca ? gcalBuscaTxt() : gcalLidaTxt(f)}</p>` : ''}
   </section>`;
 }
 function openGcal(i) {
@@ -5248,7 +5262,7 @@ const FORMS = {
     S.gcalFut = null;
     closeModal();
     render();
-    toast(i >= 0 ? 'Agenda salva.' : 'Agenda ligada. Os compromissos chegam em alguns minutos.');
+    toast(i >= 0 ? 'Agenda salva.' : 'Agenda ligada.');
   },
   'gcal-regra': async (form) => {
     const k = gcalChave(form.dataset.k);
@@ -6257,8 +6271,9 @@ const ACTIONS = {
   },
   'gcal-regra': ({ k }) => openGcalRegra(String(k || '')),
   'gcal-pedir': () => {
+    if (gcalBusca) return;
     gcalPede();
-    toast('Pedido feito. A agenda chega em alguns minutos.');
+    render();
   },
   'gcal-nova': () => (S.profile.gcal.length >= GCAL_MAX ? toast(`Dá para ligar até ${GCAL_MAX} agendas.`) : openGcalNova()),
   'gcal-edit': ({ i }) => openGcal(Number(i)),

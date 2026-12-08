@@ -7307,3 +7307,10 @@ button.doc-card:focus-visible { outline: 3px solid var(--accent); outline-offset
   .tab-pg { padding: 0 2px; }
   .tabbar .nav-link { padding-left: 0; padding-right: 0; font-size: 10px; letter-spacing: -0.02em; }
 }
+
+/* v62: Google Agenda: aviso de "buscando" enquanto o robô lê a agenda. */
+.ga-busca { display: inline-flex; align-items: center; gap: 8px; color: var(--accent); font-weight: 600; }
+.ga-gira { flex: none; width: 14px; height: 14px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: ga-gira 0.8s linear infinite; }
+@keyframes ga-gira { to { transform: rotate(360deg); } }
+.ga-topo .btn:disabled { opacity: 0.45; cursor: default; }
+@media (prefers-reduced-motion: reduce) { .ga-gira { animation-duration: 2.4s; } }
