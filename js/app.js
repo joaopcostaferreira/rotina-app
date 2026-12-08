@@ -19,6 +19,7 @@ import { icon, LOGO, GOOGLE } from './icons.js';
 import { createFin } from './financas.js';
 import { createExtras } from './extras.js';
 import { createNotas } from './notas.js';
+import * as FER from './feriados.js';
 
 const { esc } = U;
 
@@ -62,6 +63,9 @@ const DEFAULT_PROFILE = {
   finCambioEm: 0, // quando a cotação mudou pela última vez (ms)
   finCambioMao: false, // a última mudança foi à mão
   finMoedaTotal: 'BRL', // moeda em que o saldo total aparece
+  cidade: null, // { uf, id, nome }: a cidade dos feriados (Ajustes › Agenda)
+  feriados: [], // feriados do estado e da cidade (formato em js/feriados.js)
+  feriadosAno: 0, // ano da base de onde vieram
 };
 const PALETA = ['#6366f1', '#8b5cf6', '#ec4899', '#ef4444', '#f97316', '#eab308', '#22c55e', '#14b8a6', '#0ea5e9', '#64748b'];
 const DURACOES = [15, 30, 45, 60, 90, 120, 180, 240];
@@ -480,6 +484,9 @@ async function loadAll() {
   for (const k of ['agendaInicio', 'agendaFim', 'duracaoPadrao', 'avisoAntes']) {
     S.profile[k] = Number.isFinite(Number(S.profile[k])) ? Number(S.profile[k]) : DEFAULT_PROFILE[k];
   }
+  S.profile.cidade = FER.cidadeOk(S.profile.cidade);
+  S.profile.feriados = FER.limpaLocais(S.profile.feriados);
+  S.profile.feriadosAno = Number.isInteger(S.profile.feriadosAno) ? S.profile.feriadosAno : 0;
   cats.forEach((c) => {
     c.cor = isCor(c.cor) ? c.cor.trim() : '#94a3b8';
     if (Array.isArray(c.itens)) c.itens = c.itens.filter((i) => i && idOk(i.id));
@@ -1207,40 +1214,26 @@ function viewPainel() {
   // Clientes e listas (ex.: Cursos): ▶ ao lado de cada um para começar na hora.
   const rodando = runningTasks();
   const tempoHoje = sumReal(v, partilha());
-  const startRow = ({ nome, cor, pred, attrs, av }) => {
+  // Quadradinhos para começar: Clientes e cada categoria com lista. O toque abre a lista daquela categoria.
+  const tile = ({ nome, cor, ico, pred, cat }) => {
     const run = rodando.find(pred);
-    const sec = sumTime(v.filter(pred));
-    return `<li style="--c:${cor}">${av || '<i class="dot"></i>'}<span class="name">${esc(nome)}</span>
-      ${
-        run
-          ? `<span class="st-time on" ${liveAttrs(run)}>${U.fmtRelogio(elapsed(run))}</span>
-             <button type="button" class="play-btn running" data-action="timer" data-id="${run.id}" data-date="${run.data}" aria-label="Pausar ${esc(nome)}" title="Pausar">${icon('pause')}</button>`
-          : `<span class="st-time">${sec >= 60 ? U.fmtDur(sec) : ''}</span>
-             <button type="button" class="play-btn" data-action="start-pick" ${attrs} aria-label="Iniciar ${esc(nome)}" title="Iniciar">${icon('play')}</button>`
-      }</li>`;
+    const dentro = `<span class="st-ico">${icon(ico)}</span><strong>${esc(nome)}</strong>`;
+    return run
+      ? `<button type="button" class="st-tile on" style="--c:${cor}" data-action="timer" data-id="${run.id}" data-date="${run.data}" aria-label="Pausar ${esc(nome)}" title="Pausar">
+          ${dentro}<span class="st-go">${icon('pause')}<b ${liveAttrs(run)}>${U.fmtRelogio(elapsed(run))}</b></span></button>`
+      : `<button type="button" class="st-tile" style="--c:${cor}" data-action="start-pick" data-cat="${esc(cat)}" aria-label="Iniciar ${esc(nome)}" title="Iniciar">
+          ${dentro}<span class="st-go">${icon('play')}</span></button>`;
   };
-  const clis = startClients();
-  const wcat = catById(workCatId());
-  const cliCard = `<section class="card start-card cli-card">
-    <h2 class="card-title cat-t" style="--c:${workColor()}">${icon(wcat ? catIcone(wcat) : 'clientes')}Clientes<span class="grow"></span>
-      <button type="button" class="icon-btn sm" data-action="new-client" aria-label="Novo cliente" title="Novo cliente">${icon('plus')}</button></h2>
-    ${
-      clis.length
-        ? `<ul class="starts">${clis.map((c) => startRow({ nome: c.nome, cor: workColor(), pred: (t) => t.clienteId === c.id, attrs: `data-cli="${c.id}"`, av: cliAvatar(c, 'xs') })).join('')}</ul>`
-        : '<p class="muted">Nenhum cliente ativo. <a href="#/clientes">Ver clientes</a></p>'
-    }
+  const wid = workCatId();
+  const wcat = catById(wid);
+  const tiles = [
+    wcat ? tile({ nome: 'Clientes', cor: workColor(), ico: catIcone(wcat), pred: (t) => t.categoriaId === wid || !!t.clienteId, cat: wid }) : '',
+    ...listCats().map((c) => tile({ nome: c.nome, cor: c.cor, ico: catIcone(c), pred: (t) => t.categoriaId === c.id && !t.clienteId, cat: c.id })),
+  ].join('');
+  const startCard = `<section class="card start-tiles">
+    <h2 class="card-title">${icon('play')}Iniciar</h2>
+    ${tiles ? `<div class="st-grid">${tiles}</div>` : '<p class="muted">Crie uma lista numa categoria para começar por aqui.</p>'}
   </section>`;
-  const listCards = listCats()
-    .map(
-      (cat) => `<section class="card start-card">
-      <h2 class="card-title cat-t" style="--c:${cat.cor}">${icon(catIcone(cat))}${esc(cat.nome)}<span class="grow"></span>
-        <button type="button" class="icon-btn sm" data-action="edit-cat" data-id="${cat.id}" aria-label="Editar a lista de ${esc(cat.nome)}" title="Adicionar ou mudar a lista">${icon('plus')}</button></h2>
-      <ul class="starts">${itensOf(cat)
-        .map((it) => startRow({ nome: it.nome, cor: cat.cor, pred: (t) => t.categoriaId === cat.id && t.itemId === it.id, attrs: `data-cat="${cat.id}" data-item="${it.id}"` }))
-        .join('')}</ul>
-    </section>`,
-    )
-    .join('');
 
   return `
   <header class="page-head">
@@ -1296,8 +1289,7 @@ function viewPainel() {
         .join('')}</div>
       <p class="muted sm">Em cima de cada barra: tarefas feitas e o total do dia.</p>
     </section>
-    ${cliCard}
-    <div class="dash-lists">${listCards}</div>
+    ${startCard}
     <section class="card pend">
       <h2 class="card-title">${icon('hoje')}Pendentes hoje <span class="count">${pend.length}</span></h2>
       ${pend.length ? `<ul class="tasks">${pend.slice(0, 8).map((t) => taskRow(t, { showCat: true })).join('')}</ul>` : '<p class="muted">Nenhuma pendência. 👏</p>'}
@@ -1540,8 +1532,10 @@ function viewCalendario() {
       m.dias++;
       if (p.done === p.total) m.full++;
     }
+    const fer = FER.doDia(d, S.profile.feriados).map(FER.rotulo);
     const cls = [
       'cal-cell',
+      fer.length ? 'fer' : '',
       inMonth ? '' : 'out',
       d === today ? 'today' : '',
       d === S.calSel ? 'sel' : '',
@@ -1549,9 +1543,9 @@ function viewCalendario() {
       p && p.total && p.done + p.nao === p.total ? 'marcado' : '',
       d < today ? 'past' : '',
     ].join(' ');
-    cells += `<button type="button" class="${cls}" data-action="cal-pick" data-date="${d}"
-      aria-label="${esc(U.fmtDiaLongo(d))}${p && p.total ? `, ${p.done} de ${p.total} concluídas${p.nao ? `, ${p.nao} não feitas` : ''}` : ''}">
-      <span class="cal-num">${Number(d.slice(8))}</span>
+    cells += `<button type="button" class="${cls}" data-action="cal-pick" data-date="${d}"${fer.length ? ` title="${esc(fer.join(' · '))}"` : ''}
+      aria-label="${esc(U.fmtDiaLongo(d))}${fer.length ? `, ${esc(fer.join(', '))}` : ''}${p && p.total ? `, ${p.done} de ${p.total} concluídas${p.nao ? `, ${p.nao} não feitas` : ''}` : ''}">
+      ${fer.length ? '<span class="cal-fer" aria-hidden="true">✱</span>' : ''}<span class="cal-num">${Number(d.slice(8))}</span>
       ${p && p.total ? `<span class="cal-meter"><i class="ok" style="width:${(p.done * 100) / p.total}%"></i><i class="nf" style="width:${(p.nao * 100) / p.total}%"></i></span><span class="cal-count">${p.done}/${p.total}</span>` : ''}
     </button>`;
   }
@@ -1608,6 +1602,9 @@ function viewCalendario() {
       <header class="panel-head">
         <div><p class="eyebrow">${esc(U.relativo(S.calSel))}</p><h2>${esc(U.fmtDiaLongo(S.calSel))}</h2></div>
       </header>
+      ${FER.doDia(S.calSel, S.profile.feriados)
+        .map((f) => `<p class="fer-chip"><b aria-hidden="true">✱</b>${esc(FER.rotulo(f))}</p>`)
+        .join('')}
       <div class="day-acts">
         <button type="button" class="btn soft sm" data-action="dia-abrir" data-date="${S.calSel}" title="Abrir a agenda do dia (ou dois cliques no dia)">${icon('horarios')}<span>Abrir o dia</span></button>
         <button type="button" class="btn soft sm" data-action="new-daily" data-date="${S.calSel}">${icon('plus')}<span>Tarefa</span></button>
@@ -1912,7 +1909,7 @@ function finVerCard() {
 
 const AJ_ABAS = [
   ['geral', 'Geral'],
-  ['dia', 'Dia'],
+  ['dia', 'Agenda'],
   ['fin', 'Finanças'],
   ['avisos', 'Avisos'],
   ['dados', 'Dados'],
@@ -1977,7 +1974,7 @@ function viewAjustes() {
       <p class="hint">Usado no cartão “Seu dia” dos Relatórios. O sono não entra na conta.</p>
     </section>
 
-`,
+${agendaCard()}`,
     fin: () => FIN.cotacaoCard() + finVerCard(),
     avisos: () => notifCard(),
     dados: () => `
@@ -2248,7 +2245,7 @@ function openFinish(t, { modo = 'concluir' } = {}) {
       <label class="field"><span>Início</span><input type="time" name="ini" required data-fin="ini" value="${ini == null ? '' : minTxt(ini)}"></label>
       <div class="field"><span>Tempo gasto</span>
         <div class="dur-in">
-          <input type="number" name="gh" min="0" max="99" step="1" inputmode="numeric" data-fin="g" aria-label="Horas" value="${gasto == null ? '' : Math.floor(gasto / 60)}"><b>h</b>
+          <input type="number" name="gh" min="0" max="9999" step="1" inputmode="numeric" data-fin="g" aria-label="Horas" value="${gasto == null ? '' : Math.floor(gasto / 60)}"><b>h</b>
           <input type="number" name="gm" min="0" max="59" step="1" inputmode="numeric" data-fin="g" aria-label="Minutos" value="${gasto == null ? '' : gasto % 60}"><b>min</b>
         </div></div>
       <label class="field"><span>Término</span><input type="time" name="fim" required data-fin="fim" value="${fim == null ? '' : minTxt(fim)}" ${fim == null ? 'autofocus' : ''}></label>
@@ -4059,20 +4056,23 @@ async function notifTick() {
       for (const t of tasks) {
         if (fechada(t) || !avisoAtivo(t)) continue;
         const antes = avisoMin(t);
-        const fire = U.toMin(t.horario) - antes;
-        if (now >= fire && now - fire <= 2) due.push({ key: `${today}_${t.id}_tarefa`, tipo: 'tarefa', ...textoTarefa(t, antes) });
+        const ini = U.toMin(t.horario);
+        // Vale do momento do aviso até 10 min depois do começo: se o app estava dormindo na hora, avisa ao voltar.
+        if (now >= ini - antes && now <= ini + 10) due.push({ key: `${today}_${t.id}_tarefa`, tipo: 'tarefa', ...textoTarefa(t, Math.max(0, ini - now)) });
       }
     }
     const pend = tasks.filter((t) => !fechada(t));
     if (S.profile.notifPendentes && S.profile.notifPendentesHora && pend.length) {
       const fire = U.toMin(S.profile.notifPendentesHora);
-      if (now >= fire && now - fire <= 2) due.push({ key: `${today}_pendentes`, tipo: 'pendentes', ...textoPendentes(pend) });
+      if (now >= fire && now - fire <= 30) due.push({ key: `${today}_pendentes`, tipo: 'pendentes', ...textoPendentes(pend) });
     }
     for (const n of due) {
       if (lsGet('fired:' + n.key)) continue;
       lsSet('fired:' + n.key, today);
-      if (await db.get('notifLog', n.key).catch(() => null)) continue; // o servidor já avisou
-      persist(db.set('notifLog', n.key, { data: today, tipo: n.tipo, origem: 'app' }));
+      // Só o aviso do servidor chega em todos os aparelhos: se foi outro aparelho com o app aberto, este avisa também.
+      const log = await db.get('notifLog', n.key).catch(() => null);
+      if (log && log.origem !== 'app') continue;
+      if (!log) persist(db.set('notifLog', n.key, { data: today, tipo: n.tipo, origem: 'app' }));
       await showLocal(n.title, { body: n.body, tag: n.key });
     }
     // Limpa marcas de dias anteriores.
@@ -4088,6 +4088,137 @@ async function notifTick() {
   }
 }
 
+// Muda o tempo do aviso de várias tarefas de uma vez (Ajustes › Avisos).
+function openAvisoVarias() {
+  const rot = S.recurring.filter((r) => r.ativo !== false && r.horario).sort(U.byHorarioTitulo);
+  const padrao = Number(S.profile.avisoAntes) || 0;
+  const txt = (r) => (r.aviso === false ? 'desligado' : avisoMin(r) ? `${avisoMin(r)} min` : 'na hora');
+  openModal(`<form class="modal-body av-form" data-form="aviso-varias">
+    ${modalHead('Aviso de várias tarefas')}
+    <label class="field"><span>Avisar</span>
+      <select name="min">${AVISOS.map(([m, l]) => `<option value="${m}" ${m === padrao ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+    ${
+      rot.length
+        ? `<div class="av-head"><strong>Rotina</strong><button type="button" class="more-link" data-action="av-todas">Desmarcar todas</button></div>
+    <ul class="av-list">${rot
+      .map((r) => `<li><label><input type="checkbox" name="r" value="${esc(r.id)}" checked><span class="av-n">${esc(r.titulo)}</span><small>${esc(r.horario)} · ${txt(r)}</small></label></li>`)
+      .join('')}</ul>`
+        : ''
+    }
+    <label class="switch-row"><input type="checkbox" name="soltas" checked><span class="switch" aria-hidden="true"></span>
+      <span>Tarefas avulsas de hoje em diante</span></label>
+    <p class="hint">Aviso desligado continua desligado.</p>
+    <footer class="modal-actions"><span class="grow"></span>
+      <button type="button" class="btn ghost" data-action="close-modal">Cancelar</button>
+      <button type="submit" class="btn primary">Aplicar</button></footer>
+  </form>`);
+}
+
+// ---------------------------------------------------------------------------
+// Ajustes › Agenda (aba 'dia'): a cidade e os feriados dela (do estado e do município)
+// ---------------------------------------------------------------------------
+const FER_CURTO = { estadual: 'Estadual', municipal: 'Municipal', facultativo: 'Facultativo' };
+function ferCids(uf) {
+  if (!FER.UFS.includes(uf) || S.ferPend === uf) return;
+  S.ferPend = uf;
+  S.ferErro = false;
+  FER.cidadesDe(uf).then((lista) => {
+    if (S.ferPend !== uf) return;
+    S.ferPend = '';
+    if (lista && lista.length) S.ferCids = { uf, lista };
+    else S.ferErro = true;
+    if (currentRoute() === 'ajustes' && S.ajAba === 'dia' && !modal.open) render();
+  });
+}
+function ferSalva(lista) {
+  S.profile.feriados = FER.limpaLocais(lista);
+  persist(db.setProfile({ feriados: S.profile.feriados }));
+  render();
+}
+async function ferEscolhe(id) {
+  const m = S.ferCids?.lista.find((x) => x.id === id);
+  const cidade = m ? FER.cidadeOk({ uf: S.ferCids.uf, id: m.id, nome: m.nome }) : null;
+  const antes = S.profile.cidade;
+  if (!cidade || S.ferBusca) return render();
+  if (antes && antes.id !== cidade.id && S.profile.feriados.length && !(await ask(`Trocar para ${cidade.nome}? Os feriados de ${antes.nome} saem da lista.`, 'Trocar', false))) return render();
+  S.ferBusca = true;
+  S.profile.cidade = cidade;
+  render();
+  // A base vai até o ano em que foi atualizada: sem o ano atual, vale o anterior (as datas se repetem).
+  let ano = new Date().getFullYear();
+  let lista = await FER.buscaLocais(cidade, ano);
+  if (!lista) lista = await FER.buscaLocais(cidade, --ano);
+  S.ferBusca = false;
+  if (!lista) {
+    // Não trocou nada: a cidade e os feriados de antes continuam.
+    S.profile.cidade = antes;
+    render();
+    return toast('Não deu para buscar os feriados agora. Tente de novo mais tarde.');
+  }
+  S.profile.feriados = lista;
+  S.profile.feriadosAno = ano;
+  persist(db.setProfile({ cidade, feriados: lista, feriadosAno: ano }));
+  render();
+  toast(lista.length ? `${lista.length} feriado${lista.length > 1 ? 's' : ''} de ${cidade.nome} no Calendário.` : `Nenhum feriado de ${cidade.nome} na base. Dá para adicionar à mão.`);
+}
+function agendaCard() {
+  const p = S.profile;
+  const c = p.cidade;
+  const uf = S.ferUf || c?.uf || '';
+  const cids = S.ferCids?.uf === uf ? S.ferCids.lista : null;
+  if (uf && !cids && !S.ferErro) ferCids(uf);
+  const ano = new Date().getFullYear();
+  const lista = p.feriados.map((f, i) => ({ f, i, d: FER.dataDe(f, ano) })).sort((a, b) => a.d.localeCompare(b.d));
+  const cidOpts = cids
+    ? `<option value="">Escolha</option>${cids.map((m) => `<option value="${m.id}" ${c?.id === m.id ? 'selected' : ''}>${esc(m.nome)}</option>`).join('')}`
+    : c && c.uf === uf
+      ? `<option value="${c.id}" selected>${esc(c.nome)}</option>`
+      : `<option value="">${!uf ? 'Escolha o estado' : S.ferErro ? 'Sem internet' : 'Carregando…'}</option>`;
+  return `<section class="card">
+    <h2 class="card-title">${icon('calendario')}Cidade e feriados</h2>
+    <div class="row2 fer-onde">
+      <label class="field"><span>Estado</span>
+        <select data-fer-uf aria-label="Estado"><option value="">UF</option>${FER.UFS.map((u) => `<option ${u === uf ? 'selected' : ''}>${u}</option>`).join('')}</select></label>
+      <label class="field"><span>Cidade</span>
+        <select data-fer-cid aria-label="Cidade" ${cids && !S.ferBusca ? '' : 'disabled'}>${cidOpts}</select></label>
+    </div>
+    ${S.ferErro && uf ? `<button type="button" class="btn ghost sm" data-action="fer-cids" data-uf="${uf}">Tentar de novo</button>` : ''}
+    ${S.ferBusca ? '<p class="muted sm">Buscando os feriados…</p>' : ''}
+    ${
+      lista.length
+        ? `<ul class="fer-list">${lista
+            .map(
+              ({ f, i, d }) => `<li><button type="button" class="fer-row" data-action="fer-edit" data-i="${i}" title="Mudar">
+            <span class="fer-d">${d.slice(8)}/${d.slice(5, 7)}</span><span class="fer-n">${esc(f.n || FER.TIPOS[f.t])}</span><small>${FER_CURTO[f.t] || ''}</small></button></li>`,
+            )
+            .join('')}</ul>`
+        : c && !S.ferBusca
+          ? '<p class="muted sm">Nenhum feriado da cidade na lista.</p>'
+          : ''
+    }
+    <button type="button" class="btn soft" data-action="fer-novo">${icon('plus')}Feriado</button>
+    <p class="hint">Os nacionais e os pontos facultativos já vêm no Calendário, marcados com ✱.</p>
+  </section>`;
+}
+function openFeriado(i) {
+  const f = Number.isInteger(i) ? S.profile.feriados[i] : null;
+  const ano = new Date().getFullYear();
+  const movel = !!f && f.md == null;
+  openModal(`<form class="modal-body" data-form="feriado" data-i="${f ? i : ''}">
+    ${modalHead(f ? 'Feriado' : 'Novo feriado')}
+    <label class="field"><span>Nome</span><input name="n" maxlength="80" required value="${esc(f?.n || '')}" ${f ? '' : 'autofocus'}></label>
+    <div class="row2">
+      <label class="field"><span>Dia</span>${
+        movel ? `<input value="${esc(U.fmtDiaCurto(FER.dataDe(f, ano)))}" disabled>` : `<input type="date" name="d" required value="${f ? `${ano}-${f.md}` : ''}">`
+      }</label>
+      <label class="field"><span>Tipo</span>
+        <select name="t">${Object.entries(FER_CURTO).map(([k, l]) => `<option value="${k}" ${(f?.t || 'municipal') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+    </div>
+    <p class="hint">${movel ? 'Muda de dia todo ano, junto com a Páscoa.' : 'Repete todo ano no mesmo dia.'}</p>
+    ${modalFoot(f ? 'fer-del' : '', f ? i : '')}
+  </form>`);
+}
+
 function notifCard() {
   const p = S.profile;
   let status;
@@ -4101,7 +4232,7 @@ function notifCard() {
     const sub = !pushConfigured
       ? isDemo
         ? 'Modo demonstração: avisos só com o app aberto.'
-        : 'Por enquanto só com o app aberto (falta a chave vapidKey, veja o README).'
+        : 'Avisa com o app aberto neste aparelho.'
       : lsGet(tokenKey())
         ? 'Os avisos chegam mesmo com o app fechado.'
         : 'Com o app aberto. Conectando para avisar também com ele fechado…';
@@ -4126,7 +4257,7 @@ function notifCard() {
         p.notifTarefas
           ? `<label class="field"><span>Tempo padrão para tarefas novas</span>
         <select name="avisoAntes">${AVISOS.map(([m, l]) => `<option value="${m}" ${m === p.avisoAntes ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
-        <p class="hint">Em cada tarefa dá para mudar o tempo ou desligar o aviso.</p>`
+        <button type="button" class="btn soft" data-action="aviso-varias">${icon('sino')}Mudar o aviso de várias</button>`
           : ''
       }
       <label class="switch-row"><input type="checkbox" name="notifPendentes" ${p.notifPendentes ? 'checked' : ''}><span class="switch" aria-hidden="true"></span>
@@ -4646,6 +4777,61 @@ function perguntaTerminou(p, ini, tb, fimPl) {
 }
 
 const FORMS = {
+  async 'aviso-varias'(form) {
+    const min = Number(form.elements.min.value);
+    if (!AVISOS.some(([m]) => m === min)) return;
+    const ids = new Set([...form.querySelectorAll('input[name="r"]:checked')].map((x) => x.value));
+    const soltas = form.elements.soltas.checked;
+    if (!ids.size && !soltas) return toast('Marque pelo menos uma.');
+    const btn = form.querySelector('[type="submit"]');
+    btn.disabled = true;
+    try {
+      const today = U.todayStr();
+      const ops = [];
+      let nr = 0;
+      let nt = 0;
+      for (const r of S.recurring) {
+        if (!ids.has(r.id)) continue;
+        nr++;
+        if (r.avisoAntes === min) continue;
+        r.avisoAntes = min;
+        ops.push({ type: 'update', col: 'recurringTasks', id: r.id, data: { avisoAntes: min } });
+      }
+      // As tarefas já criadas de hoje em diante: as da rotina marcada e, se pedido, as avulsas.
+      for (const t of (await db.range('dailyTasks', 'data', today, '9999-12-31')).map(normTarefa)) {
+        if (t.removido || !t.horario || fechada(t)) continue;
+        if (t.recurringTaskId ? !ids.has(t.recurringTaskId) : !soltas) continue;
+        if (!t.recurringTaskId) nt++;
+        if (t.avisoAntes === min) continue;
+        ops.push({ type: 'update', col: 'dailyTasks', id: t.id, data: { avisoAntes: min } });
+        const mem = (S.days[t.data] || []).find((x) => x.id === t.id);
+        if (mem) mem.avisoAntes = min;
+      }
+      await db.batch(ops);
+      closeModal();
+      render();
+      const partes = [nr ? `${nr} da rotina` : '', nt ? `${nt} avulsa${nt > 1 ? 's' : ''}` : ''].filter(Boolean);
+      toast(partes.length ? `Aviso mudado: ${partes.join(' e ')}.` : 'Nenhuma tarefa com horário para mudar.');
+    } finally {
+      btn.disabled = false;
+    }
+  },
+  feriado(form) {
+    const el = form.elements;
+    const lista = [...S.profile.feriados];
+    const i = form.dataset.i === '' ? -1 : Number(form.dataset.i);
+    const velho = lista[i];
+    const novo = { n: el.n.value, t: el.t.value };
+    if (velho && velho.md == null) novo.mov = velho.mov;
+    else if (/^\d{4}-\d{2}-\d{2}$/.test(el.d.value)) novo.md = el.d.value.slice(5);
+    else return toast('Escolha o dia.');
+    if (!novo.n.trim()) return toast('Escreva o nome.');
+    if (velho) lista[i] = novo;
+    else lista.push(novo);
+    if (FER.limpaLocais(lista).length !== lista.length) return toast(lista.length > 80 ? 'A lista chegou ao limite de 80 feriados.' : 'Confira o dia e o tipo.');
+    closeModal();
+    ferSalva(lista);
+  },
   obs(form) {
     if (saveObs(form) === false) return;
     closeModal();
@@ -5593,6 +5779,27 @@ const ACTIONS = {
   },
 
   'new-client': () => openClientForm({}),
+  'aviso-varias': () => openAvisoVarias(),
+  'av-todas': (_, el) => {
+    const cs = [...el.closest('form').querySelectorAll('input[name="r"]')];
+    const marcar = cs.some((c) => !c.checked);
+    cs.forEach((c) => (c.checked = marcar));
+    el.textContent = marcar ? 'Desmarcar todas' : 'Marcar todas';
+  },
+  'fer-cids': ({ uf }) => {
+    S.ferErro = false;
+    ferCids(uf);
+    render();
+  },
+  'fer-novo': () => openFeriado(null),
+  'fer-edit': ({ i }) => openFeriado(Number(i)),
+  'fer-del': async ({ id }) => {
+    const i = Number(id);
+    if (!S.profile.feriados[i]) return closeModal();
+    if (!(await ask('Tirar este feriado do Calendário?', 'Tirar'))) return;
+    closeModal();
+    ferSalva(S.profile.feriados.filter((_, k) => k !== i));
+  },
   'aj-aba': ({ aba }) => {
     S.ajAba = AJ_ABAS.some(([k]) => k === aba) ? aba : 'geral';
     // Link de outra tela (cotação, aviso, banner): o clique não segue o href, então vai para os Ajustes aqui.
@@ -5758,6 +5965,13 @@ document.addEventListener('change', (e) => {
   const t = e.target;
   if (FIN.onChange(t)) return;
   if (NOTAS.onChange(t)) return;
+  if (t.matches('[data-fer-uf]')) {
+    S.ferUf = FER.UFS.includes(t.value) ? t.value : '';
+    S.ferErro = false;
+    if (S.ferUf) ferCids(S.ferUf);
+    return render();
+  }
+  if (t.matches('[data-fer-cid]')) return void ferEscolhe(Number(t.value));
   if (t.matches('[data-conj-sel]')) {
     const novo = t.closest('li')?.querySelector('[data-conj-novo]');
     if (novo) {
@@ -5842,6 +6056,9 @@ document.addEventListener('input', (e) => {
     const b = el.form.querySelector('[data-comecei-btn] span');
     if (b) b.textContent = el.value ? 'Iniciar' : 'Comecei agora';
   } else if (el.matches('[data-fin]')) {
+    // Minuto vai até 59 (o que passar disso trava no 59). Hora é livre.
+    if (el.name === 'gm' && Number(el.value) > 59) el.value = 59;
+    if ((el.name === 'gm' || el.name === 'gh') && Number(el.value) < 0) el.value = 0;
     finSync(el.form, el.dataset.fin);
   } else if (el.matches('[data-tempo]')) {
     realSync(el.form, 'g');
@@ -5948,6 +6165,7 @@ setInterval(() => {
 // Voltando ao app depois de um tempo: recarrega os dias (pode ter mudado em outro aparelho).
 let hiddenAt = 0;
 document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) setTimeout(notifTick, 1500);
   if (document.hidden) {
     hiddenAt = Date.now();
   } else if (S.user && S.ready && Date.now() - hiddenAt > 5 * 60_000) {
