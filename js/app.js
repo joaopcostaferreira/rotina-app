@@ -4770,7 +4770,7 @@ const itemOptions = (catId, sel, obrig = false) => {
   return `<option value="">${obrig ? 'Escolha' : 'Escolher na hora'}</option>${list.map((i) => `<option value="${i.id}" ${i.id === sel ? 'selected' : ''}>${esc(i.nome)}</option>`).join('')}`;
 };
 
-// obrig: tarefa do dia (cliente e "qual" obrigatórios). Na rotina fixa continuam opcionais (pergunta ao concluir).
+// obrig: cliente e "qual" obrigatórios. Desde a v64 ninguém usa: a tarefa do dia salva sem eles e o app pergunta ao iniciar ou concluir.
 function catClientFields(catId, cliId, itemId, obrig = false, semCat = false) {
   const temLista = itensOf(catById(catId)).length > 0;
   const itemField = `<label class="field" data-item-field ${temLista ? '' : 'hidden'}><span>Qual${obrig ? '' : ' <em>opcional</em>'}</span>
@@ -4887,7 +4887,7 @@ function openDailyForm(t) {
     <label class="field"><span data-titulo-lbl>${isWork(catId) ? 'Serviço' : 'Título'}</span>
       <input name="titulo" required maxlength="120" autocomplete="off" value="${esc(t.titulo || '')}" list="dl-serv" autofocus>
       <datalist id="dl-serv"></datalist></label>
-    ${catClientFields(catId, t.clienteId, t.itemId, true, daAgenda)}
+    ${catClientFields(catId, t.clienteId, t.itemId, false, daAgenda)}
     <label class="field" data-pessoa-field hidden><span>Nome da pessoa</span>
       <input name="pessoa" maxlength="80" autocomplete="off" value="${esc(t.pessoa || '')}" list="dl-pessoas2">
       <datalist id="dl-pessoas2"></datalist></label>
@@ -5558,9 +5558,7 @@ const FORMS = {
     let regraNova = null; // tarefa da agenda: a regra do evento, se algo mudou
     if (form.dataset.salvando) return; // evita salvar duas vezes enquanto confere o dia
     const cli = isWork(f.categoriaId) ? cliById(f.clienteId) : null;
-    // Trabalho sempre com cliente; categoria com lista (ex.: Cursos) sempre com qual.
-    if (isWork(f.categoriaId) && !cli && startClients().length) return toast('Escolha o cliente.'), form.elements.clienteId.focus();
-    if (itensOf(catById(f.categoriaId)).length && !f.itemId) return toast('Escolha qual (ex.: o curso).'), form.elements.itemId.focus();
+    // v64: cliente e "qual" são opcionais ao salvar (mudar horário, nome...). Quem pede é o Iniciar/Concluir (identFalta).
     form.dataset.salvando = '1';
     const patch = {
       titulo: f.titulo.trim(),
@@ -6570,7 +6568,7 @@ document.addEventListener('change', (e) => {
   } else if (t.matches('[data-ident-cli], [data-ident-serv]')) {
     identSync(t.form);
   } else if (t.matches('[data-cat-select]')) {
-    const obrig = t.form.dataset.form === 'daily';
+    const obrig = false; // v64: cliente e "qual" opcionais também na tarefa do dia
     const field = t.form.querySelector('[data-client-field]');
     field.hidden = !isWork(t.value);
     field.querySelector('select').innerHTML = clientOptions(t.value, '', obrig);
