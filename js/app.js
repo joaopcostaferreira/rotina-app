@@ -66,7 +66,38 @@ const DEFAULT_PROFILE = {
   cidade: null, // { uf, id, nome }: a cidade dos feriados (Ajustes › Agenda)
   feriados: [], // feriados do estado e da cidade (formato em js/feriados.js)
   feriadosAno: 0, // ano da base de onde vieram
+  gcal: [], // agendas do Google ligadas: { id, nome, url } (Ajustes › Agenda). Quem lê é o robô (notificacoes/agenda.mjs)
+  gcalRegras: [], // como cada evento da agenda entra no app: { k, n, titulo, cat, dur, off } (Rotina › Agenda)
+  gcalPedir: 0, // pedido para o robô ler as agendas de novo (ms)
 };
+// Google Agenda (v57). O endereço secreto só é aceito no formato que o Google entrega (o robô faz o mesmo teste).
+const GCAL_URL = /^https:\/\/calendar\.google\.com\/calendar\/ical\/[A-Za-z0-9._%@-]{3,200}\/(?:private-[A-Za-z0-9]{8,80}|public)\/(?:basic|full)\.ics$/;
+const GCAL_MAX = 8;
+const GCAL_DIAS = 60;
+// O nome do evento sem acento, sem maiúscula e sem espaço sobrando: é por ele que a regra é achada (igual no robô).
+const gcalChave = (v) =>
+  String(v ?? '')
+    .replace(/[\u0000-\u001f\u007f]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 200)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .slice(0, 80);
+const gcalLimpa = (l) =>
+  (Array.isArray(l) ? l : [])
+    .filter((a) => a && typeof a.id === 'string' && /^[A-Za-z0-9]{6,40}$/.test(a.id) && typeof a.url === 'string' && GCAL_URL.test(a.url))
+    .slice(0, GCAL_MAX)
+    .map((a) => ({ id: a.id, nome: String(a.nome ?? '').slice(0, 40), url: a.url }));
+const gcalRegrasLimpa = (l) =>
+  (Array.isArray(l) ? l : [])
+    .filter((r) => r && typeof r.k === 'string' && gcalChave(r.k))
+    .slice(0, 300)
+    .map((r) => {
+      const dur = Math.trunc(Number(r.dur));
+      return { k: gcalChave(r.k), n: String(r.n ?? '').slice(0, 120), titulo: String(r.titulo ?? '').slice(0, 120), cat: idOk(r.cat) ? r.cat : null, dur: dur >= 5 && dur <= 1440 ? dur : null, off: r.off === true };
+    });
 const PALETA = ['#6366f1', '#8b5cf6', '#ec4899', '#ef4444', '#f97316', '#eab308', '#22c55e', '#14b8a6', '#0ea5e9', '#64748b'];
 const DURACOES = [15, 30, 45, 60, 90, 120, 180, 240];
 const AVISOS = [
@@ -441,6 +472,7 @@ function resetState() {
     // Ao trocar de conta nada da anterior pode ficar na memória (datas importantes, avisos da tela).
     anivs: null,
     datasCats: null,
+    gcalFut: null,
     anivBusca: '',
     anivCat: 'todas',
     pedirConclusao: null,
@@ -487,6 +519,9 @@ async function loadAll() {
   S.profile.cidade = FER.cidadeOk(S.profile.cidade);
   S.profile.feriados = FER.limpaLocais(S.profile.feriados);
   S.profile.feriadosAno = Number.isInteger(S.profile.feriadosAno) ? S.profile.feriadosAno : 0;
+  S.profile.gcal = gcalLimpa(S.profile.gcal);
+  S.profile.gcalRegras = gcalRegrasLimpa(S.profile.gcalRegras);
+  S.profile.gcalPedir = Number(S.profile.gcalPedir) || 0;
   cats.forEach((c) => {
     c.cor = isCor(c.cor) ? c.cor.trim() : '#94a3b8';
     if (Array.isArray(c.itens)) c.itens = c.itens.filter((i) => i && idOk(i.id));
@@ -1082,6 +1117,7 @@ function taskRow(t, { showCat = false } = {}) {
       ? `<span class="chip muted" title="Aviso ${avisoMin(t) ? `${avisoMin(t)} min antes` : 'na hora'}">${icon('sino')}${avisoMin(t) ? `${avisoMin(t)} min` : 'na hora'}</span>`
       : '',
     t.origem === 'fixa' ? `<span class="chip muted" title="Vem da rotina">${icon('rotina')}Rotina</span>` : '',
+    t.origem === 'google' ? `<span class="chip muted" title="Vem do Google Agenda">${icon('calendario')}Agenda</span>` : '',
     t.notas?.trim() ? `<span class="chip muted" title="Tem notas">${icon('nota')}Notas</span>` : '',
   ].join('');
   return `<li class="task${t.concluido ? ' done' : ''}${t.naoFeito ? ' nf' : ''}${late ? ' late' : ''}${isRunning(t) ? ' running' : ''}" style="--c:${colorOf(t)}">
@@ -1211,30 +1247,8 @@ function viewPainel() {
     })
     .join('');
 
-  // Clientes e listas (ex.: Cursos): ▶ ao lado de cada um para começar na hora.
   const rodando = runningTasks();
   const tempoHoje = sumReal(v, partilha());
-  // Quadradinhos para começar: Clientes e cada categoria com lista. O toque abre a lista daquela categoria.
-  const tile = ({ nome, cor, ico, pred, cat }) => {
-    const run = rodando.find(pred);
-    const dentro = `<span class="st-ico">${icon(ico)}</span><strong>${esc(nome)}</strong>`;
-    return run
-      ? `<button type="button" class="st-tile on" style="--c:${cor}" data-action="timer" data-id="${run.id}" data-date="${run.data}" aria-label="Pausar ${esc(nome)}" title="Pausar">
-          ${dentro}<span class="st-go">${icon('pause')}<b ${liveAttrs(run)}>${U.fmtRelogio(elapsed(run))}</b></span></button>`
-      : `<button type="button" class="st-tile" style="--c:${cor}" data-action="start-pick" data-cat="${esc(cat)}" aria-label="Iniciar ${esc(nome)}" title="Iniciar">
-          ${dentro}<span class="st-go">${icon('play')}</span></button>`;
-  };
-  const wid = workCatId();
-  const wcat = catById(wid);
-  const tiles = [
-    wcat ? tile({ nome: 'Clientes', cor: workColor(), ico: catIcone(wcat), pred: (t) => t.categoriaId === wid || !!t.clienteId, cat: wid }) : '',
-    ...listCats().map((c) => tile({ nome: c.nome, cor: c.cor, ico: catIcone(c), pred: (t) => t.categoriaId === c.id && !t.clienteId, cat: c.id })),
-  ].join('');
-  const startCard = `<section class="card start-tiles">
-    <h2 class="card-title">${icon('play')}Iniciar</h2>
-    ${tiles ? `<div class="st-grid">${tiles}</div>` : '<p class="muted">Crie uma lista numa categoria para começar por aqui.</p>'}
-  </section>`;
-
   return `
   <header class="page-head">
     <div><p class="eyebrow">${agoraHTML()}</p><h1>${saud}, ${esc(firstName())}</h1></div>
@@ -1289,7 +1303,7 @@ function viewPainel() {
         .join('')}</div>
       <p class="muted sm">Em cima de cada barra: tarefas feitas e o total do dia.</p>
     </section>
-    ${startCard}
+    ${vemAiCard(today)}
     <section class="card pend">
       <h2 class="card-title">${icon('hoje')}Pendentes hoje <span class="count">${pend.length}</span></h2>
       ${pend.length ? `<ul class="tasks">${pend.slice(0, 8).map((t) => taskRow(t, { showCat: true })).join('')}</ul>` : '<p class="muted">Nenhuma pendência. 👏</p>'}
@@ -1302,6 +1316,65 @@ function viewPainel() {
       </section>
     </div>
   </div>`;
+}
+
+// Painel › "Vem aí" (v57): a próxima data importante em destaque e, embaixo, o que está chegando
+// (amanhã, compromissos da agenda, outras datas e o próximo feriado). Cada linha abre o lugar dela.
+const difDias = (a, b) => Math.round((new Date(`${a}T12:00:00Z`) - new Date(`${b}T12:00:00Z`)) / 86400000);
+const emDias = (n) => (n === 0 ? 'Hoje' : n === 1 ? 'Amanhã' : `${n} dias`);
+function proxFeriado(hoje) {
+  const ano = Number(hoje.slice(0, 4));
+  for (const y of [ano, ano + 1]) {
+    const dias = [...FER.doAno(y, S.profile.feriados).entries()].filter(([d, l]) => d > hoje && l.some((f) => f.t !== 'facultativo')).sort((x, z) => x[0].localeCompare(z[0]));
+    if (dias.length) return { data: dias[0][0], f: dias[0][1].find((f) => f.t !== 'facultativo') };
+  }
+  return null;
+}
+function vemAiCard(today) {
+  const datas = EXTRAS.proximas(3);
+  const amanha = U.addDays(today, 1);
+  const ate = U.addDays(today, 7);
+  const semana = ensureRange(amanha, ate);
+  const linhas = [];
+  const linha = (o) =>
+    `<li><${o.href ? `a href="${o.href}"` : `button type="button" data-action="cal-open" data-date="${o.data}"`} class="vem-row" style="--c:${o.cor}">
+      <span class="vem-ic">${icon(o.icone)}</span>
+      <span class="vem-b"><strong>${esc(o.tit)}</strong><small>${esc(o.sub)}</small></span>
+      <span class="vem-q">${esc(o.q)}</span></${o.href ? 'a' : 'button'}></li>`;
+  if (semana) {
+    // Amanhã: o que já está marcado + a rotina do dia.
+    const am = visible(projected(amanha));
+    if (am.length) {
+      const pri = am.filter((t) => t.horario).sort(U.byHorarioTitulo)[0];
+      linhas.push({ ord: amanha + '!', data: amanha, cor: 'var(--accent)', icone: 'hoje', tit: `${am.length} tarefa${am.length > 1 ? 's' : ''} amanhã`, sub: pri ? `A primeira às ${pri.horario}` : 'Sem horário marcado', q: '' });
+    }
+    // Compromissos que vieram do Google Agenda, nos próximos 7 dias.
+    const ag = [];
+    for (let d = amanha; d <= ate; d = U.addDays(d, 1)) for (const t of visible(S.days[d])) if (t.origem === 'google' && !fechada(t)) ag.push(t);
+    for (const t of ag.sort((x, z) => x.data.localeCompare(z.data) || U.byHorarioTitulo(x, z)).slice(0, 3)) {
+      linhas.push({ ord: t.data + (t.horario || ''), data: t.data, cor: colorOf(t), icone: 'calendario', tit: t.titulo, sub: `${U.fmtDiaMini(t.data)}${t.horario ? ` · ${t.horario}` : ''}`, q: emDias(difDias(t.data, today)) });
+    }
+  }
+  for (const d of (datas || []).slice(1)) linhas.push({ ord: d.data + '~', href: '#/aniversarios', cor: d.cor, icone: d.icone, tit: d.tit, sub: U.fmtDiaMini(d.data), q: emDias(d.dias) });
+  const fer = proxFeriado(today);
+  if (fer) linhas.push({ ord: fer.data + '~~', data: fer.data, cor: '#f59e0b', icone: 'bandeira', tit: fer.f.n || FER.TIPOS[fer.f.t], sub: `${FER.TIPOS[fer.f.t]} · ${U.fmtDiaMini(fer.data)}`, q: emDias(difDias(fer.data, today)) });
+  linhas.sort((x, z) => x.ord.localeCompare(z.ord));
+  const d0 = datas?.[0];
+  const topo = d0
+    ? `<a class="vem-top" href="#/aniversarios" style="--c:${d0.cor}">
+        <span class="vem-top-ic">${icon(d0.icone)}</span>
+        <span class="vem-top-b"><small>Próxima data</small><strong>${esc(d0.tit)}</strong><em>${esc(U.fmtDiaMini(d0.data))}${d0.anos ? ` · ${esc(d0.anos)}` : ''}</em></span>
+        <span class="vem-top-n">${d0.dias > 1 ? `<b>${d0.dias}</b><small>dias</small>` : `<b class="txt">${d0.dias === 0 ? 'Hoje' : 'Amanhã'}</b>`}</span>
+      </a>`
+    : datas
+      ? `<a class="vem-top vazio" href="#/aniversarios"><span class="vem-top-ic">${icon('aniversarios')}</span>
+          <span class="vem-top-b"><strong>Nenhuma data importante</strong><em>Toque para guardar a primeira</em></span></a>`
+      : '';
+  return `<section class="card vem">
+    <h2 class="card-title">${icon('estrela')}Vem aí</h2>
+    ${topo}
+    ${linhas.length ? `<ul class="vem-list">${linhas.slice(0, 5).map(linha).join('')}</ul>` : topo ? '' : '<p class="muted">Nada marcado para os próximos dias.</p>'}
+  </section>`;
 }
 
 // Relógio no horário de Brasília (atualizado a cada segundo pelo mesmo intervalo dos cronômetros).
@@ -1656,10 +1729,12 @@ function viewRotina() {
     `<button type="button" class="rt-d${sel === d ? ' on' : ''}${d === hojeD ? ' hoje' : ''}" data-action="rotina-dia" data-d="${d}" aria-pressed="${sel === d}" title="${ROT_TODO[d]}">
       <small>${U.DIAS_CURTO[d]}</small><strong>${doDia(d).length}</strong></button>`;
   const pill = (d, txt, n) =>
-    `<button type="button" class="rt-pill${sel === d ? ' on' : ''}" data-action="rotina-dia" data-d="${d}" aria-pressed="${sel === d}">${txt}<span>${n}</span></button>`;
+    `<button type="button" class="rt-pill${sel === d ? ' on' : ''}" data-action="rotina-dia" data-d="${d}" aria-pressed="${sel === d}">${txt}${n === '' ? '' : `<span>${n}</span>`}</button>`;
 
   let corpo;
-  if (!list.length) {
+  if (sel === 'agenda') {
+    corpo = rotinaAgenda();
+  } else if (!list.length) {
     corpo = emptyState(
       sel === 'all' ? 'Sua rotina está vazia' : sel === 'mes' ? 'Nenhuma tarefa mensal' : `Nada fixo ${ROT_TODO[sel].toLowerCase()}`,
       'Crie tarefas que se repetem, como “Oração da manhã” todos os dias ou “Relatório” às sextas.',
@@ -1688,9 +1763,179 @@ function viewRotina() {
     <button type="button" class="btn primary" data-action="new-rec">${icon('plus')}<span>Tarefa fixa</span></button>
   </header>
   <div class="rt-week" role="group" aria-label="Dia da semana">${U.ORDEM_SEMANA.map(dia).join('')}</div>
-  <div class="rt-pills">${pill('all', 'Todas', S.recurring.length)}${pill('mes', 'Todo mês', mensais.length)}</div>
+  <div class="rt-pills">${pill('all', 'Todas', S.recurring.length)}${pill('mes', 'Todo mês', mensais.length)}${pill('agenda', `${icon('calendario')}Agenda`, '')}</div>
   ${corpo}
-  <p class="muted sm rt-dica">Para mudar só um dia específico, use o <a href="#/calendario">calendário</a>.</p>`;
+  ${sel === 'agenda' ? '' : '<p class="muted sm rt-dica">Para mudar só um dia específico, use o <a href="#/calendario">calendário</a>.</p>'}`;
+}
+
+// Rotina › Agenda (v57): o que vem do Google Agenda e como cada evento entra no app.
+// O robô traz os eventos como tarefas (origem "google"). Aqui a pessoa diz, uma vez só, o nome, a categoria
+// e a duração de cada evento; a regra fica no perfil (gcalRegras) e vale para todas as próximas vezes.
+let gcalBusy = false;
+function gcalCarrega() {
+  if (gcalBusy) return;
+  gcalBusy = true;
+  const hoje = U.todayStr();
+  const pronto = (f) => {
+    S.gcalFut = { em: Date.now(), ...f };
+    if (['rotina', 'ajustes'].includes(currentRoute()) && !modal.open) render();
+  };
+  Promise.all([db.range('dailyTasks', 'data', hoje, U.addDays(hoje, GCAL_DIAS)), db.get('agendaSync', 'estado').catch(() => null)])
+    .then(([rows, est]) =>
+      pronto({
+        tarefas: rows.map(normTarefa).filter((t) => t.origem === 'google' && !t.removido && t.gcal && typeof t.gcal.k === 'string'),
+        lida: Number(est?.em) || 0,
+        erro: est?.erro && typeof est.erro === 'object' ? est.erro : {},
+      }),
+    )
+    .catch((err) => {
+      pronto({ tarefas: [], lida: 0, erro: {} });
+      toast(errMsg(err));
+    })
+    .finally(() => (gcalBusy = false));
+}
+// Lista para a tela: null enquanto carrega. Relê sozinha depois de 1 minuto.
+function gcalFut() {
+  if (!S.gcalFut || Date.now() - S.gcalFut.em > 60000) gcalCarrega();
+  return S.gcalFut;
+}
+const haQuanto = (ms) => {
+  const min = Math.max(0, Math.round((Date.now() - ms) / 60000));
+  return min < 1 ? 'agora' : min < 60 ? `há ${min} min` : min < 1440 ? `há ${Math.round(min / 60)} h` : `há ${Math.round(min / 1440)} dia${min >= 2160 ? 's' : ''}`;
+};
+const gcalLidaTxt = (f) => (f.lida ? `Lida ${haQuanto(f.lida)}.` : 'Ainda não foi lida: a primeira vez leva alguns minutos.');
+const gcalErros = (f) => S.profile.gcal.filter((a) => f.erro[a.id]).map((a) => a.nome || 'Agenda');
+
+function rotinaAgenda() {
+  if (!S.profile.gcal.length) {
+    return `<section class="card ga-vazio">
+      <span class="ga-vazio-ic">${icon('calendario')}</span>
+      <h2>Nenhuma agenda ligada</h2>
+      <p class="muted">Ligue o Google Agenda e os compromissos viram tarefas do dia.</p>
+      <button type="button" class="btn primary" data-action="aj-aba" data-aba="dia">Ligar agenda</button>
+    </section>`;
+  }
+  const f = gcalFut();
+  if (!f) return loading();
+  const grupos = new Map();
+  for (const t of [...f.tarefas].sort((a, b) => a.data.localeCompare(b.data) || U.byHorarioTitulo(a, b))) {
+    const g = grupos.get(t.gcal.k) || { k: t.gcal.k, nome: String(t.gcal.t || t.titulo), n: 0, prox: t };
+    g.n++;
+    grupos.set(g.k, g);
+  }
+  const regras = new Map(S.profile.gcalRegras.map((r) => [r.k, r]));
+  for (const r of S.profile.gcalRegras) if (!grupos.has(r.k)) grupos.set(r.k, { k: r.k, nome: r.n || r.k, n: 0, prox: null });
+  const todos = [...grupos.values()];
+  const linha = (g) => {
+    const r = regras.get(g.k);
+    const cat = catById(r?.cat);
+    const nome = r?.titulo || g.nome;
+    const sub = [r?.titulo && gcalChave(r.titulo) !== g.k ? `Na agenda: ${g.nome}` : '', cat?.nome, r?.dur ? durLabel(r.dur) : '', g.n > 1 ? `${g.n} vezes` : ''].filter(Boolean).map(esc).join(' · ');
+    return `<li class="rt-row${r?.off ? ' off' : ''}" style="--c:${cat?.cor || '#94a3b8'}">
+      <button type="button" class="rt-main" data-action="gcal-regra" data-k="${esc(g.k)}">
+        <span class="rt-h">${g.prox ? `<strong>${g.prox.data.slice(8)}/${g.prox.data.slice(5, 7)}</strong><small>${g.prox.horario ? esc(g.prox.horario) : 'dia todo'}</small>` : '<small>sem data</small>'}</span>
+        <span class="rt-b"><strong>${esc(nome)}</strong>${sub ? `<small>${sub}</small>` : ''}</span>
+      </button>
+    </li>`;
+  };
+  const bloco = (tit, lista, cor) =>
+    lista.length
+      ? `<section class="card rt-card" style="--c:${cor}">
+          <header class="rt-head"><h2><i class="dot"></i>${tit}</h2><span>${lista.length}</span></header>
+          <ul class="rt-list ga-list">${lista.map(linha).join('')}</ul></section>`
+      : '';
+  const novos = todos.filter((g) => !regras.has(g.k));
+  const marcados = todos.filter((g) => regras.has(g.k) && !regras.get(g.k).off);
+  const fora = todos.filter((g) => regras.get(g.k)?.off);
+  const erros = gcalErros(f);
+  return `<div class="ga-topo">
+      <p class="muted sm">${gcalLidaTxt(f)}</p>
+      <button type="button" class="btn ghost sm" data-action="gcal-pedir">Buscar agora</button>
+    </div>
+    ${erros.length ? `<p class="ga-erro">Não consegui ler: ${erros.map(esc).join(', ')}. Confira em <a href="#/ajustes" data-action="aj-aba" data-aba="dia">Ajustes</a>.</p>` : ''}
+    ${
+      todos.length
+        ? `${novos.length ? '<p class="muted sm ga-dica">Toque num evento para dar nome, categoria e duração. Vale para as próximas vezes.</p>' : ''}
+          ${bloco('Sem marcação', novos, '#94a3b8')}${bloco('Marcados', marcados, 'var(--accent)')}${bloco('Não vêm para o app', fora, '#94a3b8')}`
+        : emptyState('Nada vindo da agenda', `Os compromissos dos próximos ${GCAL_DIAS} dias aparecem aqui.`)
+    }`;
+}
+function openGcalRegra(k) {
+  const r = S.profile.gcalRegras.find((x) => x.k === k);
+  const nome = r?.n || S.gcalFut?.tarefas.find((t) => t.gcal.k === k)?.gcal.t || k;
+  openModal(`<form class="modal-body" data-form="gcal-regra" data-k="${esc(k)}">
+    ${modalHead('Evento da agenda')}
+    <p class="ga-orig">${icon('calendario')}<span>Na agenda: <strong>${esc(nome)}</strong></span></p>
+    <label class="field"><span>Nome no app</span><input name="titulo" maxlength="120" value="${esc(r?.titulo || '')}" placeholder="${esc(nome)}"></label>
+    <div class="row2">
+      <label class="field"><span>Categoria</span>
+        <select name="cat"><option value="">Sem categoria</option>${ativas().map((c) => `<option value="${c.id}" ${c.id === r?.cat ? 'selected' : ''}>${esc(c.nome)}</option>`).join('')}</select></label>
+      <label class="field"><span>Duração</span>
+        <select name="dur"><option value="">A da agenda</option>${DURACOES.map((d) => `<option value="${d}" ${d === r?.dur ? 'selected' : ''}>${durLabel(d)}</option>`).join('')}</select></label>
+    </div>
+    <label class="switch-row"><input type="checkbox" name="off" ${r?.off ? 'checked' : ''}><span class="switch" aria-hidden="true"></span><span>Não trazer para o app</span></label>
+    ${modalFoot('', '')}
+  </form>`);
+}
+// Pede ao robô uma leitura nova das agendas (ele passa a cada poucos minutos).
+function gcalPede(extra = {}) {
+  S.profile.gcalPedir = Date.now();
+  persist(db.setProfile({ ...extra, gcalPedir: S.profile.gcalPedir }));
+}
+// As tarefas da agenda daqui para a frente em que a pessoa ainda não mexeu: só essas uma regra muda ou tira.
+async function gcalIntocadas(filtro) {
+  const rows = await db.range('dailyTasks', 'data', U.todayStr(), '9999-12-31');
+  return rows.map(normTarefa).filter((t) => t.origem === 'google' && t.gcal && !t.removido && !temRegistro(t) && filtro(t));
+}
+// Depois de mudar tarefas direto no banco: os dias mexidos são lidos de novo.
+function gcalRele(tarefas) {
+  for (const t of tarefas) {
+    S.ensured.delete(t.data);
+    delete S.days[t.data];
+  }
+  S.ranges.clear();
+  S.gcalFut = null;
+}
+function gcalCard() {
+  const ags = S.profile.gcal;
+  const f = ags.length ? gcalFut() : null;
+  return `<section class="card">
+    <h2 class="card-title">${icon('calendario')}Google Agenda</h2>
+    ${
+      ags.length
+        ? `<ul class="fer-list">${ags
+            .map(
+              (a, i) => `<li><button type="button" class="fer-row" data-action="gcal-edit" data-i="${i}" title="Mudar">
+            <span class="fer-n">${esc(a.nome || 'Agenda')}</span><small>${f?.erro[a.id] ? 'não consegui ler' : ''}</small></button></li>`,
+            )
+            .join('')}</ul>`
+        : '<p class="muted sm ga-intro">Os compromissos das suas agendas viram tarefas do dia.</p>'
+    }
+    <div class="ga-btns">
+      <button type="button" class="btn soft" data-action="gcal-nova">${icon('plus')}Agenda</button>
+      ${ags.length ? '<button type="button" class="btn ghost" data-action="rotina-agenda">Ver o que vem</button>' : ''}
+    </div>
+    ${ags.length && f ? `<p class="hint">${gcalLidaTxt(f)}</p>` : ''}
+  </section>`;
+}
+function openGcal(i) {
+  const a = Number.isInteger(i) ? S.profile.gcal[i] : null;
+  openModal(`<form class="modal-body" data-form="gcal" data-i="${a ? i : ''}">
+    ${modalHead(a ? 'Agenda' : 'Ligar agenda')}
+    <label class="field"><span>Nome</span><input name="nome" maxlength="40" required placeholder="Ex.: Família" value="${esc(a?.nome || '')}" ${a ? '' : 'autofocus'}></label>
+    ${
+      a
+        ? '<p class="hint">Para trocar o endereço, exclua e ligue de novo.</p>'
+        : `<label class="field"><span>Endereço secreto (iCal)</span>
+          <input name="url" required autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="url" maxlength="400" placeholder="https://calendar.google.com/…/basic.ics"></label>
+        <ol class="ga-passos">
+          <li>No computador, abra o Google Agenda e entre em <strong>Configurações</strong>.</li>
+          <li>Na esquerda, clique na agenda.</li>
+          <li>Em <strong>Integrar agenda</strong>, copie o <strong>Endereço secreto no formato iCal</strong>.</li>
+        </ol>`
+    }
+    ${modalFoot(a ? 'gcal-del' : '', a ? i : '')}
+  </form>`);
 }
 
 // Cor e iniciais de cada cliente, para diferenciar um do outro (saem do nome: sempre as mesmas).
@@ -1974,6 +2219,7 @@ function viewAjustes() {
       <p class="hint">Usado no cartão “Seu dia” dos Relatórios. O sono não entra na conta.</p>
     </section>
 
+${gcalCard()}
 ${agendaCard()}`,
     fin: () => FIN.cotacaoCard() + finVerCard(),
     avisos: () => notifCard(),
@@ -3837,7 +4083,7 @@ async function exportData() {
       }),
     ),
     tarefas: tarefas
-      .filter((t) => t.origem !== 'fixa' && !t.removido)
+      .filter((t) => t.origem !== 'fixa' && !t.removido && (t.origem !== 'google' || temRegistro(t)))
       .sort((a, b) => a.data.localeCompare(b.data))
       .map((t) => limpa({ titulo: t.titulo, data: t.data, categoria: catNome(t.categoriaId), cliente: cliNome(t.clienteId), item: itemOf(t)?.nome, servico: t.servico, horario: t.horario, duracao: t.duracao, notas: t.notas, concluido: t.concluido || undefined })),
     financas: finOK() ? await FIN.backup() : undefined,
@@ -4070,9 +4316,12 @@ async function notifTick() {
       if (lsGet('fired:' + n.key)) continue;
       lsSet('fired:' + n.key, today);
       // Só o aviso do servidor chega em todos os aparelhos: se foi outro aparelho com o app aberto, este avisa também.
+      // Cada aparelho que mostra o aviso deixa a marca "v_<aparelho>": o robô manda para os que ficaram sem (app fechado).
       const log = await db.get('notifLog', n.key).catch(() => null);
-      if (log && log.origem !== 'app') continue;
-      if (!log) persist(db.set('notifLog', n.key, { data: today, tipo: n.tipo, origem: 'app' }));
+      if (log && (log.origem !== 'app' || log.servidor)) continue;
+      const visto = 'v_' + deviceId();
+      if (!log) persist(db.set('notifLog', n.key, { data: today, tipo: n.tipo, origem: 'app', [visto]: true }));
+      else if (!log[visto]) persist(db.update('notifLog', n.key, { [visto]: true }));
       await showLocal(n.title, { body: n.body, tag: n.key });
     }
     // Limpa marcas de dias anteriores.
@@ -4777,6 +5026,61 @@ function perguntaTerminou(p, ini, tb, fimPl) {
 }
 
 const FORMS = {
+  gcal: async (form) => {
+    const fd = new FormData(form);
+    const nome = String(fd.get('nome') || '').trim().slice(0, 40);
+    if (!nome) return toast('Dê um nome para a agenda.');
+    const i = form.dataset.i === '' ? -1 : Number(form.dataset.i);
+    let lista;
+    if (i >= 0) {
+      if (!S.profile.gcal[i]) return closeModal();
+      lista = S.profile.gcal.map((a, k) => (k === i ? { ...a, nome } : a));
+    } else {
+      const url = String(fd.get('url') || '').trim();
+      if (!GCAL_URL.test(url)) return toast('Cole o endereço secreto no formato iCal (termina com basic.ics).');
+      if (S.profile.gcal.some((a) => a.url === url)) return toast('Essa agenda já está ligada.');
+      if (S.profile.gcal.length >= GCAL_MAX) return toast(`Dá para ligar até ${GCAL_MAX} agendas.`);
+      lista = [...S.profile.gcal, { id: U.newId(), nome, url }];
+    }
+    S.profile.gcal = gcalLimpa(lista);
+    gcalPede({ gcal: S.profile.gcal });
+    S.gcalFut = null;
+    closeModal();
+    render();
+    toast(i >= 0 ? 'Agenda salva.' : 'Agenda ligada. Os compromissos chegam em alguns minutos.');
+  },
+  'gcal-regra': async (form) => {
+    const k = gcalChave(form.dataset.k);
+    if (!k) return closeModal();
+    const fd = new FormData(form);
+    const titulo = String(fd.get('titulo') || '').trim().slice(0, 120);
+    const cat = catById(fd.get('cat')) ? String(fd.get('cat')) : null;
+    const dur = DURACOES.includes(Number(fd.get('dur'))) ? Number(fd.get('dur')) : null;
+    const off = fd.get('off') === 'on';
+    const antiga = S.profile.gcalRegras.find((r) => r.k === k);
+    const n = antiga?.n || S.gcalFut?.tarefas.find((t) => t.gcal.k === k)?.gcal.t || k;
+    const resto = S.profile.gcalRegras.filter((r) => r.k !== k);
+    // Tudo em branco = sem regra: o evento volta a vir como está na agenda.
+    const vazia = !titulo && !cat && !dur && !off;
+    if (!vazia && resto.length >= 300) return toast('Chegou ao limite de 300 eventos marcados.');
+    S.profile.gcalRegras = gcalRegrasLimpa(vazia ? resto : [...resto, { k, n, titulo, cat, dur, off }]);
+    gcalPede({ gcalRegras: S.profile.gcalRegras });
+    // As próximas tarefas desse evento mudam já; o robô repete o mesmo na leitura seguinte.
+    const fut = await gcalIntocadas((t) => t.gcal.k === k);
+    if (fut.length) {
+      await db.batch(
+        fut.map((t) =>
+          off
+            ? { type: 'delete', col: 'dailyTasks', id: t.id }
+            : { type: 'update', col: 'dailyTasks', id: t.id, data: { titulo: titulo || String(t.gcal.t || t.titulo), categoriaId: cat, ...(dur ? { duracao: dur } : {}) } },
+        ),
+      );
+    }
+    gcalRele(fut);
+    closeModal();
+    render();
+    toast(off ? 'Esse evento não vem mais para o app.' : vazia ? 'Voltou a vir como está na agenda.' : 'Marcado. Vale para as próximas vezes.');
+  },
   async 'aviso-varias'(form) {
     const min = Number(form.elements.min.value);
     if (!AVISOS.some(([m]) => m === min)) return;
@@ -5686,7 +5990,7 @@ const ACTIONS = {
         ? `Remover “${t.titulo}” só deste dia? A rotina semanal continua igual.`
         : `Remover “${t.titulo}” deste dia?`;
     if (!(await ask(msg, 'Remover'))) return;
-    if (t.origem === 'fixa') {
+    if (t.origem === 'fixa' || t.origem === 'google') {
       t.removido = true;
       persist(db.update('dailyTasks', id, { removido: true }));
     } else {
@@ -5742,8 +6046,32 @@ const ACTIONS = {
   },
 
   'rotina-dia': ({ d }) => {
-    S.rotinaDia = d === 'all' || d === 'mes' ? d : Number(d);
+    S.rotinaDia = d === 'all' || d === 'mes' || d === 'agenda' ? d : Number(d);
     render();
+  },
+  'rotina-agenda': () => {
+    S.rotinaDia = 'agenda';
+    location.hash = '#/rotina';
+  },
+  'gcal-regra': ({ k }) => openGcalRegra(String(k || '')),
+  'gcal-pedir': () => {
+    gcalPede();
+    toast('Pedido feito. A agenda chega em alguns minutos.');
+  },
+  'gcal-nova': () => (S.profile.gcal.length >= GCAL_MAX ? toast(`Dá para ligar até ${GCAL_MAX} agendas.`) : openGcal(null)),
+  'gcal-edit': ({ i }) => openGcal(Number(i)),
+  'gcal-del': async ({ id }) => {
+    const a = S.profile.gcal[Number(id)];
+    if (!a) return closeModal();
+    if (!(await ask(`Desligar a agenda “${a.nome || 'Agenda'}”? As tarefas dela em que você ainda não mexeu saem do app.`, 'Desligar'))) return;
+    closeModal();
+    S.profile.gcal = S.profile.gcal.filter((x) => x.id !== a.id);
+    gcalPede({ gcal: S.profile.gcal });
+    const fut = await gcalIntocadas((t) => t.gcal.a === a.id);
+    if (fut.length) await db.batch(fut.map((t) => ({ type: 'delete', col: 'dailyTasks', id: t.id })));
+    gcalRele(fut);
+    render();
+    toast('Agenda desligada.');
   },
   'new-rec': ({ cat, cli }) =>
     openRecForm({

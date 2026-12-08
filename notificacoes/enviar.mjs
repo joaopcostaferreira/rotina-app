@@ -7,13 +7,18 @@
 //   - manda o lembrete de pendências no horário escolhido, se estiver ligado.
 // Cada aviso vira um documento em users/{uid}/notifLog, para nunca ser enviado duas vezes
 // (nem pelo servidor, nem pelo app aberto).
+//
+// Antes dos avisos, traz o Google Agenda de quem ligou (agenda.mjs): os eventos viram tarefas do dia.
 
 import { initializeApp, cert } from 'firebase-admin/app';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { getMessaging } from 'firebase-admin/messaging';
+import { limpaAgendas, limpaRegras, baixar, eventos, camposDaAgenda, intocada } from './agenda.mjs';
 
 // O GitHub pode atrasar a execução; avisos atrasados até este limite ainda são enviados.
 const TOLERANCIA_MIN = 30;
+// De quanto em quanto tempo a agenda do Google é lida de novo (o app pode pedir antes: campo gcalPedir).
+const AGENDA_MIN = 10;
 
 const PADRAO = {
   notifTarefas: true,
@@ -116,14 +121,89 @@ function tarefasDoDia(recorrentes, doDia, data, diaSemana) {
   return [...doDia, ...virtuais].filter((t) => !t.removido);
 }
 
+// Google Agenda → tarefas. O estado (users/{uid}/agendaSync/estado) guarda o que já foi trazido,
+// para cada rodada ler um documento só e gravar apenas o que mudou.
+// Nunca apaga nem muda uma tarefa em que a pessoa já mexeu, e não tira nada quando a agenda não pôde ser lida.
+async function sincronizarAgenda(ref, p, fuso, hoje) {
+  const agendas = limpaAgendas(p.gcal);
+  if (!agendas.length && !p.gcalPedir) return; // nunca ligou agenda: nenhuma leitura
+  const estRef = ref.collection('agendaSync').doc('estado');
+  const est = (await estRef.get()).data() || {};
+  const em = Number(est.em) || 0;
+  const agora = Date.now();
+  if (!(Number(p.gcalPedir) > em) && agora - em < AGENDA_MIN * 60000) return;
+  const feitos = est.feitos && typeof est.feitos === 'object' ? est.feitos : {};
+  if (!agendas.length && !Object.keys(feitos).length) return;
+
+  const regras = limpaRegras(p.gcalRegras);
+  const quer = new Map();
+  const lidas = new Set();
+  const erro = {};
+  for (const a of agendas) {
+    const txt = await baixar(a.url);
+    let lista = null;
+    try {
+      if (txt) lista = eventos(txt, fuso, hoje, a.id, regras);
+    } catch {
+      lista = null;
+    }
+    if (!lista) {
+      erro[a.id] = true;
+      continue;
+    }
+    lidas.add(a.id);
+    for (const e of lista) quer.set(e.id, e);
+  }
+
+  const ligadas = new Set(agendas.map((a) => a.id));
+  const novo = {};
+  const mexer = [];
+  const sair = [];
+  for (const e of quer.values()) {
+    if (feitos[e.id]?.h !== e.h) mexer.push(e);
+    novo[e.id] = { h: e.h, a: e.doc.gcal.a, d: e.doc.data };
+  }
+  for (const [id, f] of Object.entries(feitos)) {
+    if (quer.has(id) || !f || !(f.d >= hoje)) continue; // dia que já passou: sai só do estado, a tarefa fica
+    if (ligadas.has(f.a) && !lidas.has(f.a)) novo[id] = f; // agenda fora do ar: não mexe
+    else sair.push(id);
+  }
+
+  const col = ref.collection('dailyTasks');
+  const ids = [...mexer.map((e) => e.id), ...sair];
+  const atuais = new Map();
+  for (let i = 0; i < ids.length; i += 250) {
+    const snaps = await db.getAll(...ids.slice(i, i + 250).map((id) => col.doc(id)));
+    for (const s of snaps) atuais.set(s.id, s.exists ? s.data() : null);
+  }
+  const ops = [];
+  for (const e of mexer) {
+    const t = atuais.get(e.id);
+    if (!t) ops.push((b) => b.set(col.doc(e.id), e.doc));
+    else if (intocada(t)) ops.push((b) => b.update(col.doc(e.id), camposDaAgenda(e.doc)));
+  }
+  for (const id of sair) if (intocada(atuais.get(id))) ops.push((b) => b.delete(col.doc(id)));
+  for (let i = 0; i < ops.length; i += 400) {
+    const b = db.batch();
+    ops.slice(i, i + 400).forEach((op) => op(b));
+    await b.commit();
+  }
+  await estRef.set({ feitos: novo, em: agora, erro });
+}
+
 async function processarUsuario(userDoc) {
   const ref = userDoc.ref;
-  const aparelhos = (await ref.collection('devices').get()).docs.filter((d) => d.get('token'));
-  if (!aparelhos.length) return 0;
-
   const p = { ...PADRAO, ...userDoc.data() };
   const fuso = fusoValido(p.fuso) ? p.fuso : PADRAO.fuso;
   const { data, min, diaSemana } = agoraNoFuso(fuso);
+
+  // A agenda vem antes dos avisos (o evento que acabou de chegar já pode avisar). Se falhar, os avisos saem do mesmo jeito.
+  await sincronizarAgenda(ref, p, fuso, data).catch(() => {
+    console.error('Agenda: não foi possível atualizar uma conta.'); // sem o texto do erro: pode trazer o endereço da agenda
+  });
+
+  const aparelhos = (await ref.collection('devices').get()).docs.filter((d) => d.get('token'));
+  if (!aparelhos.length) return 0;
 
   const lista = (snap) => snap.docs.map((d) => ({ ...d.data(), id: d.id }));
   const [recorrentes, doDia] = await Promise.all([
@@ -177,11 +257,19 @@ async function processarUsuario(userDoc) {
   let enviados = 0;
   for (const a of avisos) {
     // create() falha se o documento já existe: garante que cada aviso só sai uma vez.
+    const logRef = ref.collection('notifLog').doc(a.chave);
+    let alvo = aparelhos;
     try {
-      await ref.collection('notifLog').doc(a.chave).create({ data, tipo: a.tipo, origem: 'servidor', criadoEm: FieldValue.serverTimestamp() });
+      await logRef.create({ data, tipo: a.tipo, origem: 'servidor', criadoEm: FieldValue.serverTimestamp() });
     } catch (err) {
-      if (err.code === 6) continue; // já enviado (pelo servidor ou pelo app aberto)
-      throw err;
+      if (err.code !== 6) throw err;
+      // Já existe. Se foi um aparelho com o app aberto que avisou, os outros (com o app fechado) ainda não receberam:
+      // o servidor manda só para eles, uma vez. Cada aparelho que já mostrou o aviso deixa a marca "v_<id>".
+      const log = (await logRef.get()).data() || {};
+      if (log.origem !== 'app' || log.servidor) continue;
+      await logRef.update({ servidor: true });
+      alvo = aparelhos.filter((d) => !log[`v_${d.id}`]);
+      if (!alvo.length) continue;
     }
 
     let { title, body } = a;
@@ -192,7 +280,7 @@ async function processarUsuario(userDoc) {
     }
 
     const res = await fcm.sendEachForMulticast({
-      tokens: aparelhos.map((d) => d.get('token')),
+      tokens: alvo.map((d) => d.get('token')),
       data: { title, body, tag: a.chave, url: './#/hoje' },
       webpush: { headers: { Urgency: 'high', TTL: String(TOLERANCIA_MIN * 60) } },
     });
@@ -202,7 +290,7 @@ async function processarUsuario(userDoc) {
       res.responses.map((r, i) =>
         !r.success &&
         ['messaging/registration-token-not-registered', 'messaging/invalid-registration-token'].includes(r.error?.code)
-          ? aparelhos[i].ref.delete()
+          ? alvo[i].ref.delete()
           : null,
       ),
     );

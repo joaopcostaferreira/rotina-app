@@ -12,7 +12,7 @@ export const firebaseConfig = {
   messagingSenderId: '632004387570',
   appId: '1:632004387570:web:7ba46be7a03e799c9f666b',
 
-  // Para os avisos chegarem com o app fechado: Configurações do projeto > Cloud Messaging >
-  // Configuração da Web > Certificados push da Web > "Gerar par de chaves". Cole aqui a chave.
-  vapidKey: '',
+  // Chave pública dos avisos com o app fechado (Configurações do projeto > Cloud Messaging >
+  // Certificados push da Web). É pública: a chave que envia fica só no secret do GitHub.
+  vapidKey: 'BLmgVxBHVsDZMgQ56KzEkLweqIzg4GlIIBMTeHXB-_I_byHc0qUIfvOABMxw3EynAfqyfc3QRHK9a1tjsfSkPD4',
 };

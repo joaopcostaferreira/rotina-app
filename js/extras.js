@@ -102,6 +102,48 @@ export function createExtras(ctx) {
       .join('');
   }
 
+  // Busca as datas e as categorias. "quieto" é o pedido do Painel: sem aviso de erro e sem insistir a cada desenho.
+  let falhou = 0;
+  function carregar(quieto) {
+    if (carregando || (quieto && Date.now() - falhou < 60000)) return;
+    carregando = true;
+    Promise.all([db.list('aniversarios'), db.list('datasCats')])
+      .then(([rows, cs]) => {
+        // Registro fora do formato (gravado por fora do app): acerta só na memória, para não derrubar a tela.
+        const faixa = (v, max) => Math.min(max, Math.max(1, Math.trunc(Number(v)) || 1));
+        for (const x of [...rows, ...cs]) x.nome = typeof x.nome === 'string' ? x.nome : x.nome == null ? '' : String(x.nome);
+        for (const a of rows) {
+          a.mes = faixa(a.mes, 12);
+          a.dia = faixa(a.dia, 31);
+        }
+        S.anivs = rows;
+        S.datasCats = cs;
+        render();
+      })
+      .catch((err) => {
+        falhou = Date.now();
+        if (!quieto) toast(errMsg(err));
+      })
+      .finally(() => (carregando = false));
+  }
+
+  // Para o Painel: as próximas datas, da mais perto para a mais longe (null enquanto carrega).
+  function proximas(n) {
+    if (!S.anivs || !S.datasCats) {
+      carregar(true);
+      return null;
+    }
+    const dois = (x) => String(x).padStart(2, '0');
+    return S.anivs
+      .map((a) => ({ a, p: proxima(a) }))
+      .sort((x, y) => x.p.dias - y.p.dias)
+      .slice(0, n)
+      .map(({ a, p }) => {
+        const c = catDe(a);
+        return { dias: p.dias, data: `${p.d.getFullYear()}-${dois(p.d.getMonth() + 1)}-${dois(p.d.getDate())}`, icone: c.icone, cor: c.cor, ...textos(a, p) };
+      });
+  }
+
   function view() {
     const head = `<header class="page-head">
       <div><p class="eyebrow">Datas · ${agora()}</p><h1>Datas importantes</h1></div>
@@ -111,24 +153,7 @@ export function createExtras(ctx) {
       </div>
     </header>`;
     if (!S.anivs || !S.datasCats) {
-      if (!carregando) {
-        carregando = true;
-        Promise.all([db.list('aniversarios'), db.list('datasCats')])
-          .then(([rows, cs]) => {
-            // Registro fora do formato (gravado por fora do app): acerta só na memória, para não derrubar a tela.
-            const faixa = (v, max) => Math.min(max, Math.max(1, Math.trunc(Number(v)) || 1));
-            for (const x of [...rows, ...cs]) x.nome = typeof x.nome === 'string' ? x.nome : x.nome == null ? '' : String(x.nome);
-            for (const a of rows) {
-              a.mes = faixa(a.mes, 12);
-              a.dia = faixa(a.dia, 31);
-            }
-            S.anivs = rows;
-            S.datasCats = cs;
-            render();
-          })
-          .catch((err) => toast(errMsg(err)))
-          .finally(() => (carregando = false));
-      }
+      carregar(false);
       return head + loading();
     }
     const lista = filtradas();
@@ -546,5 +571,5 @@ export function createExtras(ctx) {
     },
   };
 
-  return { view, ACTIONS, FORMS: { aniv: saveAniv, datacat: saveCat }, avaliar };
+  return { view, proximas, ACTIONS, FORMS: { aniv: saveAniv, datacat: saveCat }, avaliar };
 }

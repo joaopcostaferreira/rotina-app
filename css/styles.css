@@ -7136,41 +7136,15 @@ button.doc-card:focus-visible { outline: 3px solid var(--accent); outline-offset
   .fin3 { grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) minmax(0, 1fr); }
 }
 
-/* Painel: Iniciar na esquerda, Categorias no meio e Pendentes embaixo dos últimos 7 dias */
+/* Painel: Vem aí na esquerda (v57), Categorias no meio e Pendentes embaixo dos últimos 7 dias */
 .dash { grid-template-areas: 'hero now week' 'start side pend'; }
-.start-tiles { grid-area: start; }
+.vem { grid-area: start; }
 @media (max-width: 1180px) {
   .dash { grid-template-areas: 'hero now' 'start side' 'week pend'; }
 }
 @media (max-width: 899px) {
   .dash { grid-template-areas: 'hero' 'now' 'start' 'pend' 'side' 'week'; }
 }
-.st-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); grid-auto-rows: 1fr; gap: 10px; }
-.st-tile {
-  display: flex; flex-direction: column; align-items: center; gap: 8px; min-width: 0;
-  padding: 14px 6px 12px; border: 1px solid transparent; border-radius: 18px;
-  background: var(--surface-2); color: var(--text); font: inherit; text-align: center; cursor: pointer;
-  transition: transform 0.12s, border-color 0.12s, background 0.12s;
-}
-.st-tile:hover { border-color: color-mix(in srgb, var(--c) 55%, transparent); }
-.st-tile:active { transform: scale(0.97); }
-.st-tile.on { border-color: var(--c); background: color-mix(in srgb, var(--c) 12%, var(--surface)); }
-.st-ico { display: grid; place-items: center; width: 46px; height: 46px; border-radius: 15px; background: color-mix(in srgb, var(--c) 18%, transparent); color: var(--c); }
-.st-ico .i { width: 24px; height: 24px; }
-.st-tile strong {
-  max-width: 100%; font-size: 12.5px; font-weight: 700; line-height: 1.2; overflow-wrap: anywhere; hyphens: auto;
-  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
-}
-.st-go {
-  display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-width: 30px; height: 30px; padding: 0 8px; margin-top: auto;
-  border-radius: 999px; background: var(--c); color: #fff; font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums;
-}
-.st-go .i { width: 14px; height: 14px; }
-@media (max-width: 359px) {
-  .st-grid { grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 8px; }
-  .st-tile strong { font-size: 12px; }
-}
-
 /* Calendário: dia de feriado em amarelo, com ✱ */
 .cal-cell { position: relative; }
 .cal-cell.fer { background: color-mix(in srgb, #f59e0b 16%, transparent); }
@@ -7204,3 +7178,66 @@ button.doc-card:focus-visible { outline: 3px solid var(--accent); outline-offset
 .av-list input { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
 .av-n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 600; }
 .av-list small { flex: none; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+
+/* =====================================================================
+   v57: Painel "Vem aí" e Google Agenda (Rotina › Agenda, Ajustes › Agenda)
+   ===================================================================== */
+.vem-top {
+  display: flex; align-items: center; gap: 12px; padding: 14px; border-radius: 18px; text-decoration: none; color: var(--text);
+  background: color-mix(in srgb, var(--c, var(--accent)) 14%, var(--surface)); border: 1px solid color-mix(in srgb, var(--c, var(--accent)) 28%, transparent);
+  transition: transform 0.12s;
+}
+.vem-top:active { transform: scale(0.985); }
+.vem-top-ic { flex: none; display: grid; place-items: center; width: 46px; height: 46px; border-radius: 15px; background: var(--c, var(--accent)); color: #fff; }
+.vem-top-ic .i { width: 24px; height: 24px; }
+.vem-top-b { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.vem-top-b small { font-size: 11px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+.vem-top-b strong { font-size: 15.5px; font-weight: 800; line-height: 1.2; overflow-wrap: anywhere; }
+.vem-top-b em { font-style: normal; font-size: 12.5px; color: var(--muted); }
+.vem-top-n { flex: none; display: flex; flex-direction: column; align-items: center; min-width: 50px; line-height: 1; }
+.vem-top-n b { font-size: 30px; font-weight: 800; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.vem-top-n b.txt { font-size: 15px; letter-spacing: 0; }
+.vem-top-n small { margin-top: 3px; font-size: 11px; font-weight: 700; color: var(--muted); }
+.vem-top.vazio { --c: var(--muted); border-style: dashed; background: none; }
+.vem-top.vazio .vem-top-ic { background: var(--surface-2); color: var(--muted); }
+.vem-list { list-style: none; margin: 10px 0 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
+.vem-row {
+  display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 6px; border: 0; border-radius: 13px;
+  background: none; color: var(--text); font: inherit; text-align: left; text-decoration: none; cursor: pointer;
+}
+.vem-row:hover { background: var(--surface-2); }
+.vem-ic { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 11px; background: color-mix(in srgb, var(--c) 16%, transparent); color: var(--c); }
+.vem-ic .i { width: 17px; height: 17px; }
+.vem-b { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.vem-b strong { font-size: 13.5px; font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
+.vem-b small { font-size: 12px; color: var(--muted); }
+.vem-q { flex: none; font-size: 12px; font-weight: 700; color: var(--muted); white-space: nowrap; }
+
+/* Google Agenda */
+.rt-pill .i { width: 14px; height: 14px; margin-right: 5px; vertical-align: -2px; }
+.ga-topo { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 2px 2px 10px; }
+.ga-topo p { margin: 0; min-width: 0; }
+.ga-topo .btn { flex: none; }
+.ga-dica { margin: 0 2px 10px; }
+@media (min-width: 900px) {
+  .ga-topo, .ga-dica, .ga-erro, .ga-vazio { max-width: 860px; }
+}
+.ga-erro { margin: 0 0 10px; padding: 9px 12px; border-radius: 12px; background: color-mix(in srgb, #f59e0b 16%, transparent); font-size: 13px; font-weight: 600; }
+.rt-row.off .rt-b strong { color: var(--muted); text-decoration: line-through; }
+.rt-pills { flex-wrap: wrap; }
+.rt-pill { white-space: nowrap; }
+/* Nome do evento inteiro, em quantas linhas precisar (nada cortado) */
+.ga-list .rt-b strong, .ga-list .rt-b small { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; display: block; -webkit-line-clamp: unset; }
+.ga-vazio { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 30px 18px; text-align: center; }
+.ga-vazio h2 { margin: 4px 0 0; font-size: 17px; }
+.ga-vazio p { margin: 0 0 8px; max-width: 34ch; }
+.ga-vazio-ic { display: grid; place-items: center; width: 54px; height: 54px; border-radius: 18px; background: var(--accent-soft); color: var(--accent); }
+.ga-vazio-ic .i { width: 26px; height: 26px; }
+.ga-orig { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 12px; padding: 10px 12px; border-radius: 12px; background: var(--surface-2); font-size: 13.5px; }
+.ga-orig .i { flex: none; width: 17px; height: 17px; margin-top: 1px; color: var(--muted); }
+.ga-orig span { min-width: 0; overflow-wrap: anywhere; }
+.ga-passos { margin: 2px 0 12px; padding-left: 20px; font-size: 13px; line-height: 1.45; color: var(--muted); }
+.ga-passos li + li { margin-top: 4px; }
+.ga-passos strong { color: var(--text); font-weight: 600; }
+.ga-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+.ga-intro { margin: 0 0 12px; }
