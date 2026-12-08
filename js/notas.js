@@ -9,7 +9,7 @@
 const MAX_ARQ = 50 * 1024 * 1024; // por arquivo
 const MAX_TOTAL = 900 * 1024 * 1024; // soma de todos (o plano gratuito do Firebase guarda 1 GB ao todo)
 const MAX_POR_NOTA = 30;
-const DATA_OK = /^\d{4}-\d{2}-\d{2}$/;
+const DATA_OK = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 // Só imagem comum e PDF abrem dentro do navegador: são os tipos que não rodam código. O resto só baixa.
 const IMG_OK = /^image\/(png|jpeg|gif|webp|bmp|avif)$/;
 const MINI_OK = /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/;

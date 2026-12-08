@@ -13,6 +13,6 @@ export const firebaseConfig = {
   appId: '1:632004387570:web:7ba46be7a03e799c9f666b',
 
   // Chave pública dos avisos com o app fechado (Configurações do projeto > Cloud Messaging >
-  // Certificados push da Web). É pública: a chave que envia fica só no secret do GitHub.
+  // Certificados push da Web). É pública: quem envia é o robô, com o login do dono, sem chave guardada.
   vapidKey: 'BLmgVxBHVsDZMgQ56KzEkLweqIzg4GlIIBMTeHXB-_I_byHc0qUIfvOABMxw3EynAfqyfc3QRHK9a1tjsfSkPD4',
 };

@@ -66,8 +66,8 @@ const DEFAULT_PROFILE = {
   cidade: null, // { uf, id, nome }: a cidade dos feriados (Ajustes › Agenda)
   feriados: [], // feriados do estado e da cidade (formato em js/feriados.js)
   feriadosAno: 0, // ano da base de onde vieram
-  gcal: [], // agendas do Google ligadas: { id, nome, url } (Ajustes › Agenda). Quem lê é o robô (notificacoes/agenda.mjs)
-  gcalRegras: [], // como cada evento da agenda entra no app: { k, n, titulo, cat, dur, off } (Rotina › Agenda)
+  gcal: [], // agendas do Google ligadas: { id, nome, url } (Ajustes › Agenda). Quem lê é o robô
+  gcalRegras: [], // como cada evento da agenda entra no app: { k, n, titulo, cat, dur, off, sobre, aviso, antes } (Rotina › Agenda)
   gcalPedir: 0, // pedido para o robô ler as agendas de novo (ms)
 };
 // Google Agenda (v57). O endereço secreto só é aceito no formato que o Google entrega (o robô faz o mesmo teste).
@@ -96,8 +96,19 @@ const gcalRegrasLimpa = (l) =>
     .slice(0, 300)
     .map((r) => {
       const dur = Math.trunc(Number(r.dur));
-      return { k: gcalChave(r.k), n: String(r.n ?? '').slice(0, 120), titulo: String(r.titulo ?? '').slice(0, 120), cat: idOk(r.cat) ? r.cat : null, dur: dur >= 5 && dur <= 1440 ? dur : null, off: r.off === true };
+      // sobre: abre espaço nas outras tarefas do dia. aviso: null (o do app), false (sem aviso) ou true, com `antes` (min).
+      const antes = r.antes == null ? NaN : Math.trunc(Number(r.antes));
+      const comAviso = r.aviso === true && AVISOS.some(([m]) => m === antes);
+      return {
+        k: gcalChave(r.k), n: String(r.n ?? '').slice(0, 120), titulo: String(r.titulo ?? '').slice(0, 120), cat: idOk(r.cat) ? r.cat : null,
+        dur: dur >= 5 && dur <= 1440 ? dur : null, off: r.off === true, sobre: r.sobre === true,
+        aviso: comAviso ? true : r.aviso === false ? false : null, antes: comAviso ? antes : null,
+      };
     });
+// A regra do evento de uma tarefa que veio da agenda (ou null).
+const gcalRegraDe = (t) => (t?.origem === 'google' && t.gcal ? S.profile.gcalRegras.find((r) => r.k === t.gcal.k) : null) || null;
+// Data de verdade no formato AAAA-MM-DD (v60): "2026-99-99" não passa (antes virava outro dia ao importar).
+const dataReal = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && U.ymd(U.parseYmd(s)) === s;
 const PALETA = ['#6366f1', '#8b5cf6', '#ec4899', '#ef4444', '#f97316', '#eab308', '#22c55e', '#14b8a6', '#0ea5e9', '#64748b'];
 const DURACOES = [15, 30, 45, 60, 90, 120, 180, 240];
 const AVISOS = [
@@ -554,7 +565,7 @@ async function loadAll() {
   applyTheme();
 
   const u = S.user;
-  // O fuso horário é usado pelo envio de avisos (GitHub Actions) para saber a hora local da pessoa.
+  // O fuso horário é usado pelo envio de avisos (o robô) para saber a hora local da pessoa.
   const fuso = Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Sao_Paulo';
   if (!profile || profile.nome !== u.nome || profile.foto !== u.foto || profile.email !== u.email || profile.fuso !== fuso) {
     persist(db.setProfile({ nome: u.nome, email: u.email, foto: u.foto, fuso }));
@@ -1481,6 +1492,17 @@ function viewHoje() {
     if (partes.length === 1 && partes[0][0] === x.s && partes[0][1] === x.e) continue;
     items.splice(items.indexOf(x), 1, ...partes.map(([a, b]) => ({ ...x, s: a, e: b, cortado: true })));
   }
+  // Evento da agenda marcado para sobrescrever (v60): as outras tarefas planejadas abrem espaço para ele, só no desenho
+  // deste dia (nada muda na tarefa nem na rotina). Se não sobrar nada da outra, as duas ficam lado a lado.
+  const abrem = items.filter((x) => !x.sp.real && !x.t.naoFeito && gcalRegraDe(x.t)?.sobre);
+  if (abrem.length) {
+    for (const x of items.filter((y) => !y.sp.real && !y.t.manter && !gcalRegraDe(y.t)?.sobre)) {
+      let partes = [[x.s, x.e]];
+      for (const r of abrem) partes = partes.flatMap(([a, b]) => (r.e <= a || r.s >= b ? [[a, b]] : [[a, r.s], [r.e, b]]).filter(([c, d]) => d - c >= 5));
+      if (!partes.length || (partes.length === 1 && partes[0][0] === x.s && partes[0][1] === x.e)) continue;
+      items.splice(items.indexOf(x), 1, ...partes.map(([a, b]) => ({ ...x, s: a, e: b, cortado: true })));
+    }
+  }
   items.sort((a, b) => a.s - b.s || a.e - b.e || (a.t.titulo || '').localeCompare(b.t.titulo || '', 'pt-BR'));
   const naAgenda = new Set(items.map((x) => x.t));
 
@@ -1849,7 +1871,7 @@ function rotinaAgenda() {
     const r = regras.get(g.k);
     const cat = catById(r?.cat);
     const nome = r?.titulo || g.nome;
-    const sub = [r?.titulo && gcalChave(r.titulo) !== g.k ? `Na agenda: ${g.nome}` : '', cat?.nome, r?.dur ? durLabel(r.dur) : '', g.n > 1 ? `${g.n} vezes` : ''].filter(Boolean).map(esc).join(' · ');
+    const sub = [r?.titulo && gcalChave(r.titulo) !== g.k ? `Na agenda: ${g.nome}` : '', cat?.nome, r?.dur ? durLabel(r.dur) : '', r?.sobre ? 'Sobrescreve' : '', g.n > 1 ? `${g.n} vezes` : ''].filter(Boolean).map(esc).join(' · ');
     return `<li class="rt-row${r?.off ? ' off' : ''}" style="--c:${cat?.cor || '#94a3b8'}">
       <button type="button" class="rt-main" data-action="gcal-regra" data-k="${esc(g.k)}">
         <span class="rt-h">${g.prox ? `<strong>${g.prox.data.slice(8)}/${g.prox.data.slice(5, 7)}</strong><small>${g.prox.horario ? esc(g.prox.horario) : 'dia todo'}</small>` : '<small>sem data</small>'}</span>
@@ -1886,15 +1908,82 @@ function openGcalRegra(k) {
     ${modalHead('Evento da agenda')}
     <p class="ga-orig">${icon('calendario')}<span>Na agenda: <strong>${esc(nome)}</strong></span></p>
     <label class="field"><span>Nome no app</span><input name="titulo" maxlength="120" value="${esc(r?.titulo || '')}" placeholder="${esc(nome)}"></label>
+    <label class="field"><span>Categoria</span>
+      <select name="cat"><option value="">Sem categoria</option>${ativas().map((c) => `<option value="${c.id}" ${c.id === r?.cat ? 'selected' : ''}>${esc(c.nome)}</option>`).join('')}</select></label>
     <div class="row2">
-      <label class="field"><span>Categoria</span>
-        <select name="cat"><option value="">Sem categoria</option>${ativas().map((c) => `<option value="${c.id}" ${c.id === r?.cat ? 'selected' : ''}>${esc(c.nome)}</option>`).join('')}</select></label>
       <label class="field"><span>Duração</span>
-        <select name="dur"><option value="">A da agenda</option>${DURACOES.map((d) => `<option value="${d}" ${d === r?.dur ? 'selected' : ''}>${durLabel(d)}</option>`).join('')}</select></label>
+        <select name="dur"><option value="">Igual à do evento</option>${[...new Set([...DURACOES, ...(r?.dur ? [r.dur] : [])])].sort((a, b) => a - b).map((d) => `<option value="${d}" ${d === r?.dur ? 'selected' : ''}>${durLabel(d)}</option>`).join('')}</select></label>
+      <label class="field"><span>Aviso</span>
+        <select name="aviso"><option value="">Padrão do app</option><option value="off" ${r?.aviso === false ? 'selected' : ''}>Sem aviso</option>${AVISOS.map(([m, l]) => `<option value="${m}" ${r?.aviso === true && m === r.antes ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
     </div>
+    ${gcalSobreField(!!r?.sobre)}
     <label class="switch-row"><input type="checkbox" name="off" ${r?.off ? 'checked' : ''}><span class="switch" aria-hidden="true"></span><span>Não trazer para o app</span></label>
     ${modalFoot('', '')}
   </form>`);
+}
+// O que o evento faz quando cai no horário de outra tarefa (na janela do evento e na tarefa que veio da agenda).
+const gcalSobreField = (sobre) => `<label class="field"><span>Tarefa no mesmo horário</span>
+  <select name="sobre"><option value="">Manter as duas</option><option value="1" ${sobre ? 'selected' : ''}>Sobrescrever</option></select></label>`;
+// Guarda a regra de um evento (tudo em branco = sem regra), pede a leitura ao robô e já acerta as próximas tarefas
+// desse evento em que a pessoa ainda não mexeu. `menos`: a tarefa que acabou de ser salva no formulário.
+// Devolve null se não coube, ou { vazia }.
+async function gcalGuardaRegra(regra, menos = '') {
+  const k = regra.k;
+  const resto = S.profile.gcalRegras.filter((r) => r.k !== k);
+  const vazia = !regra.titulo && !regra.cat && !regra.dur && !regra.off && !regra.sobre && regra.aviso == null;
+  if (!vazia && resto.length >= 300) {
+    toast('Chegou ao limite de 300 eventos marcados.');
+    return null;
+  }
+  S.profile.gcalRegras = gcalRegrasLimpa(vazia ? resto : [...resto, regra]);
+  const r = S.profile.gcalRegras.find((x) => x.k === k) || { titulo: '', cat: null, dur: null, off: false, aviso: null, antes: null };
+  gcalPede({ gcalRegras: S.profile.gcalRegras });
+  // As próximas tarefas desse evento mudam já; o robô repete o mesmo na leitura seguinte.
+  const fut = (await gcalIntocadas((t) => t.gcal.k === k)).filter((t) => t.id !== menos);
+  if (fut.length) {
+    await db.batch(
+      fut.map((t) =>
+        r.off
+          ? { type: 'delete', col: 'dailyTasks', id: t.id }
+          : { type: 'update', col: 'dailyTasks', id: t.id, data: { titulo: r.titulo || String(t.gcal.t || t.titulo), categoriaId: r.cat, ...(r.dur ? { duracao: r.dur } : {}), aviso: r.aviso, avisoAntes: r.antes } },
+      ),
+    );
+  }
+  gcalRele(fut);
+  return { vazia };
+}
+// Tarefa da agenda editada no formulário (v60): o que mudou vira a regra do evento. Devolve a regra nova ou null.
+// `era`: como a tarefa estava; `comHora`: o formulário mostrava o planejado (duração e aviso só contam aí).
+function gcalRegraMudada(t, era, patch, comHora, sobre) {
+  const k = gcalChave(t.gcal.k);
+  if (!k) return null;
+  const r0 = S.profile.gcalRegras.find((r) => r.k === k);
+  const r = { k, n: r0?.n || String(t.gcal.t || era.titulo), titulo: r0?.titulo || '', cat: r0?.cat || null, dur: r0?.dur || null, off: false, sobre: !!r0?.sobre, aviso: r0?.aviso ?? null, antes: r0?.antes ?? null };
+  let mudou = false;
+  if (patch.titulo !== era.titulo) {
+    r.titulo = gcalChave(patch.titulo) === k ? '' : patch.titulo;
+    mudou = true;
+  }
+  if ((patch.categoriaId || null) !== era.categoriaId) {
+    r.cat = patch.categoriaId || null;
+    mudou = true;
+  }
+  if (comHora && patch.horario) {
+    if (patch.duracao >= 5 && patch.duracao <= 1440 && patch.duracao !== era.duracao && patch.horario === era.horario) {
+      r.dur = patch.duracao;
+      mudou = true;
+    }
+    if (patch.aviso !== era.aviso || (patch.aviso && patch.avisoAntes !== era.avisoAntes)) {
+      r.aviso = patch.aviso;
+      r.antes = patch.aviso ? patch.avisoAntes : null;
+      mudou = true;
+    }
+  }
+  if (sobre != null && sobre !== r.sobre) {
+    r.sobre = sobre;
+    mudou = true;
+  }
+  return mudou ? r : null;
 }
 // Pede ao robô uma leitura nova das agendas (ele passa a cada poucos minutos).
 function gcalPede(extra = {}) {
@@ -3912,7 +4001,7 @@ async function planImport(data) {
   for (const it of avulsas) {
     const titulo = String(it?.titulo ?? '').trim();
     if (!titulo) { plan.erros.push('Tarefa avulsa sem título ignorada.'); continue; }
-    if (typeof it.data !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(it.data)) { plan.erros.push(`“${titulo}”: data inválida (use AAAA-MM-DD).`); continue; }
+    if (!dataReal(it.data)) { plan.erros.push(`“${titulo}”: data inválida (use AAAA-MM-DD).`); continue; }
     if (it.horario && !parseHora(it.horario)) plan.avisos.push(`“${titulo}”: horário não entendido, ficou sem horário.`);
     const cat = getCat(it.categoria || 'Geral');
     const cli = getCli(it.cliente, it.categoria);
@@ -3939,7 +4028,7 @@ async function planImport(data) {
     const grupoMap = new Map(grupos.filter((g) => g.nome).map((g) => [norm(g.nome), g.id]));
     const txt = (v, max) => (typeof v === 'string' || typeof v === 'number' ? String(v) : '').slice(0, max);
     for (const it of diario) {
-      const dia = typeof it?.data === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(it.data) ? it.data : '';
+      const dia = dataReal(it?.data) ? it.data : '';
       const texto = txt(it?.texto, 300000).trim();
       const titulo = txt(it?.titulo, 120).replace(/\s+/g, ' ').trim();
       const grupo = txt(it?.grupo, 60).replace(/\s+/g, ' ').trim();
@@ -4230,7 +4319,7 @@ function viewAcessos() {
 //
 // Duas formas de chegar:
 // 1) Com o app aberto: este código confere a cada 30 s e mostra o aviso na hora certa.
-// 2) Com o app fechado: o GitHub Actions (pasta notificacoes/) envia pelo Firebase Cloud
+// 2) Com o app fechado: o robô (um script na conta do dono, sem chave guardada) envia pelo Firebase Cloud
 //    Messaging para os aparelhos salvos em users/{uid}/devices.
 // Os dois gravam users/{uid}/notifLog/{chave}, para o mesmo aviso não chegar duas vezes.
 // ---------------------------------------------------------------------------
@@ -4602,20 +4691,21 @@ const itemOptions = (catId, sel, obrig = false) => {
 };
 
 // obrig: tarefa do dia (cliente e "qual" obrigatórios). Na rotina fixa continuam opcionais (pergunta ao concluir).
-function catClientFields(catId, cliId, itemId, obrig = false) {
+function catClientFields(catId, cliId, itemId, obrig = false, semCat = false) {
   const temLista = itensOf(catById(catId)).length > 0;
   const itemField = `<label class="field" data-item-field ${temLista ? '' : 'hidden'}><span>Qual${obrig ? '' : ' <em>opcional</em>'}</span>
       <select name="itemId">${itemOptions(catId, itemId, obrig)}</select></label>`;
-  return catClientFieldsBase(catId, cliId, obrig) + itemField;
+  return catClientFieldsBase(catId, cliId, obrig, semCat) + itemField;
 }
 
-function catClientFieldsBase(catId, cliId, obrig = false) {
+// semCat: tarefa que veio da agenda pode ficar sem categoria (antes ganhava a primeira da lista sem a pessoa escolher).
+function catClientFieldsBase(catId, cliId, obrig = false, semCat = false) {
   // A categoria excluída só aparece na tarefa que já era dela (para não trocar sem querer ao editar).
   const opcoes = S.categories.filter((c) => !c.arquivada || c.id === catId);
   if (!opcoes.length) return `<p class="note">Crie uma <a href="#/categorias">categoria</a> primeiro.</p>`;
   return `<div class="row2">
     <label class="field"><span>Categoria</span>
-      <select name="categoriaId" data-cat-select required>${opcoes
+      <select name="categoriaId" data-cat-select ${semCat ? '' : 'required'}>${semCat ? '<option value="">Sem categoria</option>' : ''}${opcoes
         .map((c) => `<option value="${c.id}" ${c.id === catId ? 'selected' : ''}>${esc(c.nome)}${c.arquivada ? ' (excluída)' : ''}</option>`)
         .join('')}</select></label>
     <label class="field" data-client-field ${isWork(catId) ? '' : 'hidden'}><span>Cliente${obrig ? '' : ' <em>opcional</em>'}</span>
@@ -4674,7 +4764,9 @@ function openDailyForm(t) {
   if (real) t = { ...t, horario: U.fromMin(sp.s), duracao: Math.max(1, sp.e - sp.s), fimAberto: false };
   const editing = !!t.id;
   const fixa = editing && t.origem === 'fixa';
-  const catId = t.categoriaId || (t.clienteId ? workCatId() : '') || defaultCat(false);
+  // Veio da agenda: o que mudar aqui vira a regra do evento (v60).
+  const daAgenda = editing && t.origem === 'google' && !!t.gcal?.k;
+  const catId = t.categoriaId || (daAgenda ? '' : (t.clienteId ? workCatId() : '') || defaultCat(false));
   // Rodando: Tempo gasto e Término ficam em branco (ainda não acabou). Preencher um deles para o cronômetro nessa hora.
   const fim0 = real && !run ? fimDe(t) : '';
   const gasto = run ? '' : Math.round(elapsed(t) / 60);
@@ -4700,6 +4792,7 @@ function openDailyForm(t) {
       ${fimField(t)}
       ${durInfo(t)}
       ${avisoFields(t)}
+      ${daAgenda ? gcalSobreField(!!gcalRegraDe(t)?.sobre) : ''}
     </div>
     ${
       editing
@@ -4710,10 +4803,11 @@ function openDailyForm(t) {
   openModal(`<form class="modal-body" data-form="daily" data-id="${esc(t.id || '')}" data-old-date="${esc(t.data)}" data-dur="${Number(t.duracao) || ''}"${real ? ` data-real="1" data-ini0="${esc(t.horario)}" data-dur0="${esc(t.duracao)}" data-fim0="${esc(fim0)}"${run ? ' data-run="1"' : ''}` : ''}>
     ${modalHead(editing ? 'Editar tarefa' : 'Nova tarefa')}
     ${fixa ? '<p class="note">Esta tarefa veio da rotina. Mudanças aqui valem só para este dia.</p>' : ''}
+    ${daAgenda ? '<p class="note">Veio da agenda. O que mudar aqui vale para as próximas vezes.</p>' : ''}
     <label class="field"><span data-titulo-lbl>${isWork(catId) ? 'Serviço' : 'Título'}</span>
       <input name="titulo" required maxlength="120" autocomplete="off" value="${esc(t.titulo || '')}" list="dl-serv" autofocus>
       <datalist id="dl-serv"></datalist></label>
-    ${catClientFields(catId, t.clienteId, t.itemId, true)}
+    ${catClientFields(catId, t.clienteId, t.itemId, true, daAgenda)}
     <label class="field" data-pessoa-field hidden><span>Nome da pessoa</span>
       <input name="pessoa" maxlength="80" autocomplete="off" value="${esc(t.pessoa || '')}" list="dl-pessoas2">
       <datalist id="dl-pessoas2"></datalist></label>
@@ -4890,13 +4984,33 @@ async function resolveEncaixe(nova, date, antes = null) {
   const dia = await ensureDay(date).catch(() => null);
   if (!dia) return false;
   if (nova.data && !dia.some((x) => x.id === nova.id)) dia.push(nova);
+  // Evento da agenda marcado para sobrescrever (v60): não pergunta, e vale também para o que já se cruzava com ele.
+  const sobre = !!(nova.sobre || gcalRegraDe(nova)?.sobre);
   // O que já se cruzava com o horário planejado continua como estava (não pergunta de novo).
   const plano = planoEncaixe(nova, dia).filter((p) => {
-    if (!antes) return true;
+    if (!antes || sobre) return true;
     const os = U.toMin(p.o.horario);
     return !(os < antes.e && os + duracao(p.o) > antes.s);
   });
   if (!plano.length) return false;
+  if (sobre) {
+    // Corta ou divide as outras sem perguntar. A que sumiria inteira não some: fica lado a lado.
+    const corta = plano.filter((p) => p.tipo !== 'tira');
+    const fica = plano.filter((p) => p.tipo === 'tira');
+    if (corta.length) aplicaEncaixe(corta, date);
+    if (fica.length) {
+      persist(
+        db.batch(
+          fica.map((p) => {
+            p.o.manter = true;
+            return { type: 'update', col: 'dailyTasks', id: p.o.id, data: { manter: true } };
+          }),
+        ),
+      );
+    }
+    render();
+    return false;
+  }
   const r = await perguntaEncaixe(nova, plano);
   if (r === 'sob') {
     aplicaEncaixe(plano, date);
@@ -4949,10 +5063,11 @@ async function depoisDeFeito(t, antes = null) {
     render();
   }
   const nome = nomeTxt(t);
-  await resolveEncaixe({ id: t.id, nome, titulo: t.titulo, categoriaId: t.categoriaId, horario: U.fromMin(sp.s), duracao: Math.min(1440, sp.e) - sp.s }, t.data, antes);
+  const sobre = !!gcalRegraDe(t)?.sobre;
+  await resolveEncaixe({ id: t.id, nome, titulo: t.titulo, categoriaId: t.categoriaId, sobre, horario: U.fromMin(sp.s), duracao: Math.min(1440, sp.e) - sp.s }, t.data, antes);
   // Virou a madrugada: o pedaço depois da meia-noite também confere as tarefas dos dias seguintes.
   for (let k = 1; k <= 3 && sp.e > 1440 * k; k++) {
-    await resolveEncaixe({ id: t.id, nome, titulo: t.titulo, categoriaId: t.categoriaId, horario: '00:00', duracao: Math.min(1440, sp.e - 1440 * k) }, U.addDays(t.data, k));
+    await resolveEncaixe({ id: t.id, nome, titulo: t.titulo, categoriaId: t.categoriaId, sobre, horario: '00:00', duracao: Math.min(1440, sp.e - 1440 * k) }, U.addDays(t.data, k));
   }
 }
 
@@ -5090,34 +5205,24 @@ const FORMS = {
   'gcal-regra': async (form) => {
     const k = gcalChave(form.dataset.k);
     if (!k) return closeModal();
+    if (form.dataset.salvando) return;
     const fd = new FormData(form);
     const titulo = String(fd.get('titulo') || '').trim().slice(0, 120);
     const cat = catById(fd.get('cat')) ? String(fd.get('cat')) : null;
-    const dur = DURACOES.includes(Number(fd.get('dur'))) ? Number(fd.get('dur')) : null;
+    const durN = Math.trunc(Number(fd.get('dur')));
+    const dur = durN >= 5 && durN <= 1440 ? durN : null;
     const off = fd.get('off') === 'on';
+    const av = String(fd.get('aviso') ?? '');
+    const comAviso = av !== '' && av !== 'off' && AVISOS.some(([m]) => m === Number(av));
     const antiga = S.profile.gcalRegras.find((r) => r.k === k);
     const n = antiga?.n || S.gcalFut?.tarefas.find((t) => t.gcal.k === k)?.gcal.t || k;
-    const resto = S.profile.gcalRegras.filter((r) => r.k !== k);
-    // Tudo em branco = sem regra: o evento volta a vir como está na agenda.
-    const vazia = !titulo && !cat && !dur && !off;
-    if (!vazia && resto.length >= 300) return toast('Chegou ao limite de 300 eventos marcados.');
-    S.profile.gcalRegras = gcalRegrasLimpa(vazia ? resto : [...resto, { k, n, titulo, cat, dur, off }]);
-    gcalPede({ gcalRegras: S.profile.gcalRegras });
-    // As próximas tarefas desse evento mudam já; o robô repete o mesmo na leitura seguinte.
-    const fut = await gcalIntocadas((t) => t.gcal.k === k);
-    if (fut.length) {
-      await db.batch(
-        fut.map((t) =>
-          off
-            ? { type: 'delete', col: 'dailyTasks', id: t.id }
-            : { type: 'update', col: 'dailyTasks', id: t.id, data: { titulo: titulo || String(t.gcal.t || t.titulo), categoriaId: cat, ...(dur ? { duracao: dur } : {}) } },
-        ),
-      );
-    }
-    gcalRele(fut);
+    form.dataset.salvando = '1';
+    const ok = await gcalGuardaRegra({ k, n, titulo, cat, dur, off, sobre: fd.get('sobre') === '1', aviso: comAviso ? true : av === 'off' ? false : null, antes: comAviso ? Number(av) : null }).catch((err) => (toast(errMsg(err)), null));
+    delete form.dataset.salvando;
+    if (!ok) return;
     closeModal();
     render();
-    toast(off ? 'Esse evento não vem mais para o app.' : vazia ? 'Voltou a vir como está na agenda.' : 'Marcado. Vale para as próximas vezes.');
+    toast(off ? 'Esse evento não vem mais para o app.' : ok.vazia ? 'Voltou a vir como está na agenda.' : 'Marcado. Vale para as próximas vezes.');
   },
   async 'aviso-varias'(form) {
     const min = Number(form.elements.min.value);
@@ -5366,6 +5471,7 @@ const FORMS = {
     const id = form.dataset.id;
     let salva = null; // a tarefa como ficou, para conferir o encaixe
     let mudouHora = !id;
+    let regraNova = null; // tarefa da agenda: a regra do evento, se algo mudou
     if (form.dataset.salvando) return; // evita salvar duas vezes enquanto confere o dia
     const cli = isWork(f.categoriaId) ? cliById(f.clienteId) : null;
     // Trabalho sempre com cliente; categoria com lista (ex.: Cursos) sempre com qual.
@@ -5455,6 +5561,10 @@ const FORMS = {
         patch.tempoGasto = Math.max(0, Math.round(Number(tempo.value) * 60));
         if (t && isRunning(t)) patch.cronometroInicio = Date.now();
       }
+      if (t && t.origem === 'google' && t.gcal?.k) {
+        const era = { titulo: t.titulo, categoriaId: t.categoriaId || null, horario: t.horario || null, duracao: t.duracao || (t.horario ? S.profile.duracaoPadrao || 30 : null), aviso: t.aviso ?? true, avisoAntes: Number.isFinite(t.avisoAntes) ? t.avisoAntes : S.profile.avisoAntes };
+        regraNova = gcalRegraMudada(t, era, patch, !form.dataset.real && newDate === oldDate, 'sobre' in f ? f.sobre === '1' : null);
+      }
       if (t) {
         mudouHora = t.horario !== patch.horario || (t.duracao || null) !== patch.duracao || newDate !== oldDate;
         if (mudouHora && t.origem === 'fixa') patch.ajustado = true;
@@ -5481,9 +5591,15 @@ const FORMS = {
       persist(db.set('dailyTasks', t.id, t));
       salva = t;
     }
+    if (regraNova) {
+      const ok = await gcalGuardaRegra(regraNova, id).catch(() => null);
+      if (ok) toast('Salvo. Vale para as próximas vezes deste evento.');
+    }
     render();
     // Caiu em cima de outra tarefa? Pergunta: sobrescrever ou manter as duas.
-    if (mudouHora && salva.horario && salva.duracao) {
+    // Evento da agenda que sobrescreve e ainda não foi feito: a agenda do dia já abre o espaço sozinha, sem mexer nas outras.
+    const soDesenho = !!gcalRegraDe(salva)?.sobre && !temRegistro(salva);
+    if (mudouHora && salva.horario && salva.duracao && !soDesenho) {
       if (!(await resolveEncaixe(salva, salva.data))) closeModal();
       render();
       return;

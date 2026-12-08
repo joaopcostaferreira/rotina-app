@@ -2757,8 +2757,9 @@ export function createFin(ctx) {
     const txt = (v, max = 300) => (typeof v === 'string' || typeof v === 'number' ? String(v).trim().slice(0, max) : '');
     const num = (v) => (Number.isFinite(Number(v)) ? Math.max(-1e12, Math.min(1e12, Number(v))) : 0);
     const dia = (v, padrao) => (Math.round(Number(v)) >= 1 && Math.round(Number(v)) <= 31 ? Math.round(Number(v)) : padrao);
-    const dataOk = (v) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
-    const mesOk = (v) => (typeof v === 'string' && /^\d{4}-\d{2}$/.test(v) ? v : null);
+    // Mês de 01 a 12 e dia de 01 a 31 (v60): data impossível no arquivo fica sem data.
+    const dataOk = (v) => (typeof v === 'string' && /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(v) ? v : null);
+    const mesOk = (v) => (typeof v === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(v) ? v : null);
     const saldo = d.conferir && typeof d.conferir === 'object' ? d.conferir.saldoTotal : null;
     return {
       origem: txt(d.origem, 80),

@@ -7294,3 +7294,16 @@ button.doc-card:focus-visible { outline: 3px solid var(--accent); outline-offset
   .block.narrow.baixo .b-text { flex: 1 1 0; }
   .block.narrow.baixo .b-tools { flex: none; flex-wrap: nowrap; margin-left: auto; }
 }
+
+/* v60: Rotina no celular: o nome da tarefa fixa quebra em até 2 linhas em vez de cortar com "…". */
+@media (max-width: 480px) {
+  .rt-b strong { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; line-height: 1.25; }
+}
+
+/* v60: tela de 320 px: Finanças sem o ícone nos dois cartões pequenos (o valor cabe inteiro)
+   e a barra de baixo com os nomes inteiros ("Calendário", "Anotações"). */
+@media (max-width: 340px) {
+  .fin-pill-i { display: none; }
+  .tab-pg { padding: 0 2px; }
+  .tabbar .nav-link { padding-left: 0; padding-right: 0; font-size: 10px; letter-spacing: -0.02em; }
+}
