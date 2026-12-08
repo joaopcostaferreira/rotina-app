@@ -70,7 +70,29 @@ const DEFAULT_PROFILE = {
   gcalRegras: [], // como cada evento da agenda entra no app: { k, n, titulo, cat, dur, off, sobre, aviso, antes } (Rotina › Agenda)
   gcalPedir: 0, // pedido para o robô ler as agendas de novo (ms)
 };
-// Google Agenda (v57). O endereço secreto só é aceito no formato que o Google entrega (o robô faz o mesmo teste).
+// Google Agenda (v57). Na v61 o endereço secreto saiu: o robô lê a agenda com o login do dono, pelo ID dela.
+// O ID fica guardado dentro de um endereço sem segredo, no formato de sempre (as versões antigas do app entendem).
+const GCAL_CAL = /^[A-Za-z0-9._@#-]{3,190}$/;
+const gcalUrl = (cal) => `https://calendar.google.com/calendar/ical/${encodeURIComponent(cal)}/public/basic.ics`;
+// O ID da agenda a partir do que foi escolhido, digitado ou colado (do endereço antigo, só o ID é aproveitado).
+const gcalCal = (v) => {
+  let c = String(v ?? '').trim();
+  const m = /^https:\/\/calendar\.google\.com\/calendar\/ical\/([^/]{3,400})\//.exec(c);
+  if (m) {
+    try {
+      c = decodeURIComponent(m[1]);
+    } catch {
+      return '';
+    }
+  }
+  return GCAL_CAL.test(c) ? c : '';
+};
+// As agendas que o robô enxerga (ele deixa a lista junto do estado da leitura): { c: ID, n: nome }.
+const gcalListaLimpa = (l) =>
+  (Array.isArray(l) ? l : [])
+    .filter((a) => a && typeof a.c === 'string' && GCAL_CAL.test(a.c))
+    .slice(0, 40)
+    .map((a) => ({ c: a.c, n: String(a.n ?? '').slice(0, 60) || 'Agenda' }));
 const GCAL_URL = /^https:\/\/calendar\.google\.com\/calendar\/ical\/[A-Za-z0-9._%@-]{3,200}\/(?:private-[A-Za-z0-9]{8,80}|public)\/(?:basic|full)\.ics$/;
 const GCAL_MAX = 8;
 const GCAL_DIAS = 60;
@@ -89,7 +111,7 @@ const gcalLimpa = (l) =>
   (Array.isArray(l) ? l : [])
     .filter((a) => a && typeof a.id === 'string' && /^[A-Za-z0-9]{6,40}$/.test(a.id) && typeof a.url === 'string' && GCAL_URL.test(a.url))
     .slice(0, GCAL_MAX)
-    .map((a) => ({ id: a.id, nome: String(a.nome ?? '').slice(0, 40), url: a.url }));
+    .map((a) => ({ id: a.id, nome: String(a.nome ?? '').slice(0, 40), url: gcalCal(a.url) ? gcalUrl(gcalCal(a.url)) : a.url }));
 const gcalRegrasLimpa = (l) =>
   (Array.isArray(l) ? l : [])
     .filter((r) => r && typeof r.k === 'string' && gcalChave(r.k))
@@ -497,6 +519,8 @@ async function checkAccess() {
     const acc = await access.get(S.user.email);
     S.blocked = !acc;
     S.isAdmin = !!acc?.admin;
+    // v61: o robô lê o Google Agenda com o login do dono. O elo e-mail → conta fica aqui, onde só administrador grava.
+    if (acc?.admin && !isDemo && S.user.uid && acc.uid !== S.user.uid) access.set(S.user.email, { uid: S.user.uid }).catch(() => {});
   } catch (err) {
     if (err?.code === 'permission-denied') {
       S.blocked = true;
@@ -530,7 +554,10 @@ async function loadAll() {
   S.profile.cidade = FER.cidadeOk(S.profile.cidade);
   S.profile.feriados = FER.limpaLocais(S.profile.feriados);
   S.profile.feriadosAno = Number.isInteger(S.profile.feriadosAno) ? S.profile.feriadosAno : 0;
+  const gcalAntes = JSON.stringify(S.profile.gcal ?? []);
   S.profile.gcal = gcalLimpa(S.profile.gcal);
+  // v61: o endereço secreto guardado pelas versões antigas sai do banco (o robô só usa o ID da agenda).
+  if (gcalAntes.includes('/private-') && !JSON.stringify(S.profile.gcal).includes('/private-')) persist(db.setProfile({ gcal: S.profile.gcal }));
   S.profile.gcalRegras = gcalRegrasLimpa(S.profile.gcalRegras);
   S.profile.gcalPedir = Number(S.profile.gcalPedir) || 0;
   cats.forEach((c) => {
@@ -2046,22 +2073,39 @@ function gcalCard() {
   </section>`;
 }
 function openGcal(i) {
-  const a = Number.isInteger(i) ? S.profile.gcal[i] : null;
-  openModal(`<form class="modal-body" data-form="gcal" data-i="${a ? i : ''}">
-    ${modalHead(a ? 'Agenda' : 'Ligar agenda')}
-    <label class="field"><span>Nome</span><input name="nome" maxlength="40" required placeholder="Ex.: Família" value="${esc(a?.nome || '')}" ${a ? '' : 'autofocus'}></label>
+  const a = S.profile.gcal[i];
+  if (!a) return;
+  openModal(`<form class="modal-body" data-form="gcal" data-i="${i}">
+    ${modalHead('Agenda')}
+    <label class="field"><span>Nome</span><input name="nome" maxlength="40" required placeholder="Ex.: Família" value="${esc(a.nome || '')}"></label>
+    <p class="hint">Para trocar a agenda, exclua e ligue de novo.</p>
+    ${modalFoot('gcal-del', i)}
+  </form>`);
+}
+// Ligar agenda (v61): a pessoa escolhe na lista das agendas dela, que o robô deixa pronta. Sem a lista (primeira vez),
+// vale o e-mail do Google, que é o ID da agenda principal.
+let gcalAbrindo = false;
+async function openGcalNova() {
+  if (gcalAbrindo) return;
+  gcalAbrindo = true;
+  const est = await db.get('agendaSync', 'estado').catch(() => null);
+  gcalAbrindo = false;
+  const ligadas = new Set(S.profile.gcal.map((a) => gcalCal(a.url).toLowerCase()));
+  const todas = gcalListaLimpa(est?.lista);
+  const lista = todas.filter((a) => !ligadas.has(a.c.toLowerCase()));
+  if (todas.length && !lista.length) return toast('Todas as suas agendas já estão ligadas.');
+  const email = gcalCal(String(S.user?.email || '').toLowerCase());
+  openModal(`<form class="modal-body" data-form="gcal" data-i="">
+    ${modalHead('Ligar agenda')}
     ${
-      a
-        ? '<p class="hint">Para trocar o endereço, exclua e ligue de novo.</p>'
-        : `<label class="field"><span>Endereço secreto (iCal)</span>
-          <input name="url" required autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="url" maxlength="400" placeholder="https://calendar.google.com/…/basic.ics"></label>
-        <ol class="ga-passos">
-          <li>No computador, abra o Google Agenda e entre em <strong>Configurações</strong>.</li>
-          <li>Na esquerda, clique na agenda.</li>
-          <li>Em <strong>Integrar agenda</strong>, copie o <strong>Endereço secreto no formato iCal</strong>.</li>
-        </ol>`
+      lista.length
+        ? `<label class="field"><span>Agenda</span>
+          <select name="cal" required>${lista.map((a) => `<option value="${esc(a.c)}">${esc(a.n)}</option>`).join('')}</select></label>`
+        : `<label class="field"><span>Agenda (e-mail do Google ou ID)</span>
+          <input name="cal" required autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="400" value="${esc(ligadas.has(email) ? '' : email)}"></label>`
     }
-    ${modalFoot(a ? 'gcal-del' : '', a ? i : '')}
+    <label class="field"><span>Nome no app</span><input name="nome" maxlength="40" placeholder="${lista.length ? 'Igual ao da agenda' : 'Ex.: Família'}"></label>
+    ${modalFoot('', '')}
   </form>`);
 }
 
@@ -5182,18 +5226,22 @@ const FORMS = {
   gcal: async (form) => {
     const fd = new FormData(form);
     const nome = String(fd.get('nome') || '').trim().slice(0, 40);
-    if (!nome) return toast('Dê um nome para a agenda.');
     const i = form.dataset.i === '' ? -1 : Number(form.dataset.i);
     let lista;
     if (i >= 0) {
+      if (!nome) return toast('Dê um nome para a agenda.');
       if (!S.profile.gcal[i]) return closeModal();
       lista = S.profile.gcal.map((a, k) => (k === i ? { ...a, nome } : a));
     } else {
-      const url = String(fd.get('url') || '').trim();
-      if (!GCAL_URL.test(url)) return toast('Cole o endereço secreto no formato iCal (termina com basic.ics).');
-      if (S.profile.gcal.some((a) => a.url === url)) return toast('Essa agenda já está ligada.');
+      const campo = form.elements.cal;
+      const daLista = campo?.tagName === 'SELECT';
+      const cru = String(fd.get('cal') || '');
+      const cal = gcalCal(daLista ? cru : cru.toLowerCase());
+      if (!cal) return toast(daLista ? 'Escolha a agenda.' : 'Digite o e-mail ou o ID da agenda.');
+      if (S.profile.gcal.some((a) => gcalCal(a.url).toLowerCase() === cal.toLowerCase())) return toast('Essa agenda já está ligada.');
       if (S.profile.gcal.length >= GCAL_MAX) return toast(`Dá para ligar até ${GCAL_MAX} agendas.`);
-      lista = [...S.profile.gcal, { id: U.newId(), nome, url }];
+      const daAgenda = daLista ? String(campo.selectedOptions?.[0]?.textContent || '').trim().slice(0, 40) : '';
+      lista = [...S.profile.gcal, { id: U.newId(), nome: nome || daAgenda || 'Agenda', url: gcalUrl(cal) }];
     }
     S.profile.gcal = gcalLimpa(lista);
     gcalPede({ gcal: S.profile.gcal });
@@ -6212,7 +6260,7 @@ const ACTIONS = {
     gcalPede();
     toast('Pedido feito. A agenda chega em alguns minutos.');
   },
-  'gcal-nova': () => (S.profile.gcal.length >= GCAL_MAX ? toast(`Dá para ligar até ${GCAL_MAX} agendas.`) : openGcal(null)),
+  'gcal-nova': () => (S.profile.gcal.length >= GCAL_MAX ? toast(`Dá para ligar até ${GCAL_MAX} agendas.`) : openGcalNova()),
   'gcal-edit': ({ i }) => openGcal(Number(i)),
   'gcal-del': async ({ id }) => {
     const a = S.profile.gcal[Number(id)];
