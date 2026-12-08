@@ -6,7 +6,7 @@ Agenda diária com horários, cronômetro e notas em cada tarefa, por categorias
 - **Login com Google** (Firebase Auth): cada pessoa tem seus próprios dados e configurações.
 - **Banco na nuvem** (Firestore), com cache offline: abre e funciona sem internet e sincroniza depois.
 - **Responsivo e instalável**: no celular vira um app na tela inicial (PWA).
-- **Notificações** no celular e no computador, mesmo com o app fechado (envio pelo GitHub Actions, de graça). Cada pessoa ativa nos Ajustes e escolhe o que quer receber.
+- **Notificações** no celular e no computador, mesmo com o app fechado (envio por um script do Google na conta do dono, de graça e sem chave guardada). Cada pessoa ativa nos Ajustes e escolhe o que quer receber.
 
 > Enquanto o Firebase não estiver configurado, o app roda em **modo demonstração**: tudo fica salvo só no navegador, com dados de exemplo.
 
@@ -16,7 +16,6 @@ Agenda diária com horários, cronômetro e notas em cada tarefa, por categorias
 
 1. Crie um repositório no GitHub (ex.: `rotina`). Pode ser público ou privado (para privado, o GitHub Pages exige plano pago).
 2. Clique em **Add file › Upload files** e arraste **todo o conteúdo desta pasta** (o `index.html` precisa ficar na raiz do repositório). Clique em **Commit changes**.
-   - Confira se a pasta `.github` (com `workflows/notificacoes.yml` dentro) também subiu. Pastas que começam com ponto às vezes ficam ocultas no Windows. Se ela não aparecer no repositório, crie pelo site: **Add file › Create new file**, digite o nome `.github/workflows/notificacoes.yml` e cole o conteúdo do arquivo.
 3. Vá em **Settings › Pages**. Em *Build and deployment*, escolha **Deploy from a branch**, branch **main**, pasta **/ (root)** e salve.
 4. Em 1–2 minutos o site fica no ar em `https://SEU-USUARIO.github.io/rotina/`.
 
@@ -64,16 +63,13 @@ Tudo isso é feito no site do Firebase, no plano gratuito.
 Funcionam de dois jeitos:
 
 - **Com o app aberto** (aba no computador ou app aberto no celular): o próprio app avisa, na hora exata. Já funciona depois do passo 2.
-- **Com o app fechado**: o GitHub Actions confere a cada ~5 minutos e envia o aviso pelo Firebase Cloud Messaging. Pode chegar alguns minutos atrasado (o GitHub às vezes atrasa a execução em 10–15 min nos horários de pico).
+- **Com o app fechado**: um script do Google (Apps Script), na conta do dono do projeto Firebase, confere a cada 5 minutos e envia o aviso pelo Firebase Cloud Messaging. Pode chegar alguns minutos atrasado.
 
 Para ligar o envio com o app fechado (uma vez só):
 
 1. **Chave da Web**: no Firebase, engrenagem **› Configurações do projeto › Cloud Messaging**. Em *Configuração da Web › Certificados push da Web*, clique em **Gerar par de chaves**. Copie a chave e cole em `vapidKey` no arquivo `js/firebase-config.js` (no GitHub, pelo lápis).
-2. **Chave do servidor**: ainda em Configurações do projeto, aba **Contas de serviço › Gerar nova chave privada**. Vai baixar um arquivo `.json`.
-3. **Guardar no GitHub como segredo**: no repositório, **Settings › Secrets and variables › Actions › New repository secret**. Nome: `FIREBASE_SERVICE_ACCOUNT`. Valor: abra o `.json` no Bloco de Notas, copie **todo** o conteúdo e cole. Salve.
-   - ⚠️ Esse arquivo `.json` é uma senha de administrador do seu Firebase. **Nunca** envie ele para o repositório nem compartilhe. Depois de colar no GitHub, pode apagar do computador.
-4. **Testar o envio**: no repositório, aba **Actions › Notificações › Run workflow**. Em alguns segundos deve aparecer um ✓ verde. A partir daí ele roda sozinho a cada 5 minutos.
-5. **Em cada aparelho**: abra o app › **Ajustes › Notificações › Ativar neste aparelho** e permita quando o navegador perguntar. Toque em **Enviar teste** para ver como fica.
+2. **Robô de avisos**: um Google Apps Script criado na conta Google do dono do projeto Firebase, com um agendamento de 5 em 5 minutos. Ele usa o próprio login do dono para ler o banco e enviar os avisos: não existe chave de servidor nem segredo guardado em lugar nenhum. O código desse script não faz parte deste repositório.
+3. **Em cada aparelho**: abra o app › **Ajustes › Notificações › Ativar neste aparelho** e permita quando o navegador perguntar. Toque em **Enviar teste** para ver como fica.
    - **iPhone**: só funciona com o app instalado na Tela de Início (iOS 16.4 ou mais novo). Instale primeiro (seção abaixo), abra pelo ícone e ative por lá.
 
 **O que cada pessoa escolhe nos Ajustes**
@@ -81,8 +77,6 @@ Para ligar o envio com o app fechado (uma vez só):
 - **Avisar antes das tarefas com horário**, com o tempo padrão (10 min, por exemplo).
 - **Lembrar das tarefas pendentes no fim do dia**, no horário escolhido.
 - Em cada tarefa: ligar ou desligar o aviso e mudar o tempo só daquela tarefa.
-
-> Repositórios sem atividade por 60 dias têm o agendamento pausado pelo GitHub. O próprio workflow se reativa todo dia para evitar isso. Se mesmo assim chegar um e-mail do GitHub avisando, basta abrir a aba **Actions** e clicar em **Enable workflow**.
 
 ## 4. Instalar no celular
 
@@ -192,8 +186,6 @@ manifest.webmanifest    dados para instalar no celular
 sw.js                   permite abrir offline e recebe os avisos com o app fechado
 icons/                  ícones do app
 firestore.rules         regras de segurança do banco (colar no Firebase)
-notificacoes/           script que envia os avisos (roda no GitHub Actions)
-.github/workflows/      agendamento do envio a cada 5 minutos
 ```
 
 ## Segurança
