@@ -9,16 +9,23 @@
 // (nem pelo servidor, nem pelo app aberto).
 //
 // Antes dos avisos, traz o Google Agenda de quem ligou (agenda.mjs): os eventos viram tarefas do dia.
+//
+// Para gastar quase nada do Firebase, o robô guarda um plano só (documento robo/plano, que o app não enxerga) com,
+// para cada conta, os horários dos próximos avisos do dia. Rodada comum: 2 leituras no total (o plano e a busca por
+// contas que mudaram). Uma conta só é lida quando chega a hora de um aviso dela, quando o app deixa um recado
+// (campo roboPedir do perfil: tarefa nova, horário, aviso, aparelho, agenda), quando o dia vira ou na varredura.
 
 import { initializeApp, cert } from 'firebase-admin/app';
-import { getFirestore, FieldValue } from 'firebase-admin/firestore';
+import { getFirestore, FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { getMessaging } from 'firebase-admin/messaging';
 import { limpaAgendas, limpaRegras, baixar, eventos, camposDaAgenda, intocada } from './agenda.mjs';
 
 // O GitHub pode atrasar a execução; avisos atrasados até este limite ainda são enviados.
 const TOLERANCIA_MIN = 30;
 // De quanto em quanto tempo a agenda do Google é lida de novo (o app pode pedir antes: campo gcalPedir).
-const AGENDA_MIN = 10;
+const AGENDA_MIN = 15;
+// De quanto em quanto tempo o robô olha todas as contas, mesmo sem recado do app (segurança).
+const VARRE_MIN = 180;
 
 const PADRAO = {
   notifTarefas: true,
@@ -124,16 +131,19 @@ function tarefasDoDia(recorrentes, doDia, data, diaSemana) {
 // Google Agenda → tarefas. O estado (users/{uid}/agendaSync/estado) guarda o que já foi trazido,
 // para cada rodada ler um documento só e gravar apenas o que mudou.
 // Nunca apaga nem muda uma tarefa em que a pessoa já mexeu, e não tira nada quando a agenda não pôde ser lida.
-async function sincronizarAgenda(ref, p, fuso, hoje) {
+// Devolve null quando não era hora de ler, ou { ag: hora da última leitura, mudou: gravou alguma tarefa }.
+async function sincronizarAgenda(ref, p, fuso, hoje, lidaEm) {
   const agendas = limpaAgendas(p.gcal);
-  if (!agendas.length && !p.gcalPedir) return; // nunca ligou agenda: nenhuma leitura
+  if (!agendas.length && !p.gcalPedir) return null; // nunca ligou agenda: nenhuma leitura
+  const agora = Date.now();
+  const naHora = (em) => Number(p.gcalPedir) > em || agora - em >= AGENDA_MIN * 60000;
+  if (!naHora(lidaEm)) return null; // o plano já diz que a leitura é recente: nem lê o estado
   const estRef = ref.collection('agendaSync').doc('estado');
   const est = (await estRef.get()).data() || {};
   const em = Number(est.em) || 0;
-  const agora = Date.now();
-  if (!(Number(p.gcalPedir) > em) && agora - em < AGENDA_MIN * 60000) return;
+  if (!naHora(em)) return { ag: em, mudou: false };
   const feitos = est.feitos && typeof est.feitos === 'object' ? est.feitos : {};
-  if (!agendas.length && !Object.keys(feitos).length) return;
+  if (!agendas.length && !Object.keys(feitos).length) return { ag: agora, mudou: false };
 
   const regras = limpaRegras(p.gcalRegras);
   const quer = new Map();
@@ -189,21 +199,38 @@ async function sincronizarAgenda(ref, p, fuso, hoje) {
     await b.commit();
   }
   await estRef.set({ feitos: novo, em: agora, erro });
+  return { ag: agora, mudou: ops.length > 0 };
 }
 
-async function processarUsuario(userDoc) {
+// Processa uma conta. `c` é a linha dela no plano e `tudo` manda refazer a conta dos horários.
+// Devolve [linha nova do plano, avisos enviados].
+async function processarUsuario(userDoc, c, tudo) {
   const ref = userDoc.ref;
   const p = { ...PADRAO, ...userDoc.data() };
   const fuso = fusoValido(p.fuso) ? p.fuso : PADRAO.fuso;
   const { data, min, diaSemana } = agoraNoFuso(fuso);
 
   // A agenda vem antes dos avisos (o evento que acabou de chegar já pode avisar). Se falhar, os avisos saem do mesmo jeito.
-  await sincronizarAgenda(ref, p, fuso, data).catch(() => {
+  const ag = await sincronizarAgenda(ref, p, fuso, data, Number(c.ag) || 0).catch(() => {
     console.error('Agenda: não foi possível atualizar uma conta.'); // sem o texto do erro: pode trazer o endereço da agenda
+    return { ag: Date.now(), mudou: false }; // tenta de novo só na próxima leitura da agenda, não a cada rodada
   });
+  const linha = {
+    fuso,
+    dia: data,
+    lista: Array.isArray(c.lista) ? c.lista.filter(Number.isFinite) : [],
+    gc: limpaAgendas(p.gcal).length > 0,
+    ag: ag ? ag.ag : Number(c.ag) || 0,
+    ap: c.ap !== false,
+  };
+  // Acordou só para ler a agenda e nada mudou: não lê as tarefas.
+  if (!tudo && !ag?.mudou && c.dia === data && c.fuso === fuso && !linha.lista.some((d) => d <= min)) return [linha, 0];
+
+  const futuros = new Set();
+  const fecha = (n, ap) => [{ ...linha, ap, lista: [...futuros].sort((a, b) => a - b).slice(0, 200) }, n];
 
   const aparelhos = (await ref.collection('devices').get()).docs.filter((d) => d.get('token'));
-  if (!aparelhos.length) return 0;
+  if (!aparelhos.length) return fecha(0, false);
 
   const lista = (snap) => snap.docs.map((d) => ({ ...d.data(), id: d.id }));
   const [recorrentes, doDia] = await Promise.all([
@@ -215,15 +242,19 @@ async function processarUsuario(userDoc) {
   const avisos = [];
   if (p.notifTarefas) {
     for (const t of tarefas) {
-      if (t.concluido || t.naoFeito || !t.horario || t.aviso === false) continue;
+      if (!t.horario || t.aviso === false) continue;
       const antes = Number.isFinite(t.avisoAntes) ? t.avisoAntes : Number(p.avisoAntes) || 0;
       const disparo = toMin(t.horario) - antes;
+      // Entra no plano mesmo concluída: se a pessoa desmarcar depois, o aviso ainda sai (na hora, a conta é refeita).
+      if (disparo > min) futuros.add(disparo);
+      if (t.concluido || t.naoFeito) continue;
       if (min >= disparo && min - disparo <= TOLERANCIA_MIN) {
         avisos.push({ chave: `${data}_${t.id}_tarefa`, tipo: 'tarefa', tarefa: t, antes });
       }
     }
   }
   const pendentes = tarefas.filter((t) => !t.concluido && !t.naoFeito);
+  if (p.notifPendentes && p.notifPendentesHora && toMin(p.notifPendentesHora) > min) futuros.add(toMin(p.notifPendentesHora));
   if (p.notifPendentes && p.notifPendentesHora && pendentes.length) {
     const disparo = toMin(p.notifPendentesHora);
     if (min >= disparo && min - disparo <= TOLERANCIA_MIN) {
@@ -237,15 +268,17 @@ async function processarUsuario(userDoc) {
     }
   }
 
-  // Limpa o histórico de avisos com mais de 2 dias.
-  const antigos = await ref.collection('notifLog').where('data', '<', diasAtras(data, 2)).limit(400).get();
-  if (!antigos.empty) {
-    const b = db.batch();
-    antigos.docs.forEach((d) => b.delete(d.ref));
-    await b.commit();
+  // Limpa o histórico de avisos com mais de 2 dias (uma vez por dia, quando o dia vira).
+  if (c.dia !== data) {
+    const antigos = await ref.collection('notifLog').where('data', '<', diasAtras(data, 2)).limit(400).get();
+    if (!antigos.empty) {
+      const b = db.batch();
+      antigos.docs.forEach((d) => b.delete(d.ref));
+      await b.commit();
+    }
   }
 
-  if (!avisos.length) return 0;
+  if (!avisos.length) return fecha(0, true);
 
   // Nomes de categoria e cliente para o texto do aviso.
   const [cats, clis] = await Promise.all([
@@ -296,19 +329,66 @@ async function processarUsuario(userDoc) {
     );
     enviados += res.successCount;
   }
-  return enviados;
+  // A linha nova só vale depois de tudo enviado: se algo falhar no meio, a próxima rodada tenta de novo
+  // (o notifLog não deixa o aviso repetir).
+  return fecha(enviados, true);
 }
 
-const usuarios = await db.collection('users').get();
+// A conta precisa ser olhada agora? Só com o que está no plano, sem ler nada dela.
+function devida(c, agora) {
+  if (!c || typeof c !== 'object') return true;
+  const { data, min } = agoraNoFuso(fusoValido(c.fuso) ? c.fuso : PADRAO.fuso);
+  if (c.dia !== data && c.ap !== false) return true; // o dia virou: refaz os horários (sem aparelho, não há o que avisar)
+  if (c.dia === data && Array.isArray(c.lista) && c.lista.some((d) => d <= min)) return true; // chegou a hora de um aviso
+  return !!c.gc && agora - (Number(c.ag) || 0) >= AGENDA_MIN * 60000; // hora de ler a agenda do Google
+}
+const depois = (a, b) => !b || a.seconds > b.seconds || (a.seconds === b.seconds && a.nanoseconds > b.nanoseconds);
+
+const planoRef = db.collection('robo').doc('plano');
+const plano = (await planoRef.get()).data() || {};
+const contas = plano.u && typeof plano.u === 'object' ? { ...plano.u } : {};
+const antes = JSON.stringify(contas);
+const agora = Date.now();
+const varridoEm = Number(plano.varredura) || 0;
+const varrer = !(agora >= varridoEm && agora - varridoEm < VARRE_MIN * 60000);
+const vistoAntes = plano.visto instanceof Timestamp ? plano.visto : null;
+let visto = vistoAntes;
+
+// Varredura: todas as contas. Rodada comum: só as que deixaram recado depois do último visto (em geral, nenhuma).
+const users = db.collection('users');
+const snap = varrer ? await users.get() : await users.where('roboPedir', '>', visto || new Timestamp(0, 0)).get();
+const mudaram = new Map(snap.docs.map((d) => [d.id, d]));
+for (const d of snap.docs) {
+  const t = d.get('roboPedir');
+  if (t instanceof Timestamp && depois(t, visto)) visto = t;
+}
+if (varrer) for (const uid of Object.keys(contas)) if (!mudaram.has(uid)) delete contas[uid]; // conta que não existe mais
+
 let total = 0;
 let falhas = 0;
-for (const u of usuarios.docs) {
+let olhadas = 0;
+for (const uid of new Set([...mudaram.keys(), ...Object.keys(contas)])) {
+  const c = contas[uid] && typeof contas[uid] === 'object' ? contas[uid] : null;
+  const tudo = mudaram.has(uid);
+  if (!tudo && !devida(c, agora)) continue;
+  olhadas++;
   try {
-    total += await processarUsuario(u);
+    const doc = mudaram.get(uid) || (await users.doc(uid).get());
+    if (!doc.exists) {
+      delete contas[uid];
+      continue;
+    }
+    const [linha, n] = await processarUsuario(doc, c || {}, tudo);
+    contas[uid] = linha;
+    total += n;
   } catch (err) {
     falhas++;
+    contas[uid] = { ...(c || {}), dia: '', ap: true }; // fica marcada para a próxima rodada tentar de novo
     console.error('Erro ao processar uma conta:', typeof err?.code === 'string' || typeof err?.code === 'number' ? err.code : 'erro'); // o log do GitHub é público: só o código, sem id nem texto
   }
 }
+if (varrer || visto !== vistoAntes || JSON.stringify(contas) !== antes) {
+  await planoRef.set({ u: contas, varredura: varrer ? agora : varridoEm, ...(visto ? { visto } : {}) });
+}
 console.log('Verificação concluída.'); // sem números: o log do GitHub é público e mostraria quantas contas existem e a hora dos avisos
-if (falhas && falhas === usuarios.size) process.exit(1);
+if (falhas && falhas === olhadas) process.exit(1);

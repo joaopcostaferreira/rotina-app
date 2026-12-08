@@ -154,6 +154,16 @@ async function createFirebase() {
   const rows = (snap) => snap.docs.filter((d) => idOk(d.id)).map((d) => ({ ...d.data(), id: d.id }));
   const accRef = (email) => fs.doc(fdb, 'permitidos', email);
 
+  // Recado para o robô dos avisos (campo roboPedir do perfil, com a hora do servidor). O robô só olha uma conta
+  // quando ela deixa recado: tarefa nova, mudança de horário ou de aviso, rotina, aparelho novo, ajustes de aviso e agenda.
+  const ROBO_TAREFA = ['horario', 'aviso', 'avisoAntes', 'data', 'removido', 'ativo', 'diasDaSemana', 'repete', 'diaDoMes', 'inicio'];
+  const ROBO_PERFIL = ['notifTarefas', 'avisoAntes', 'notifPendentes', 'notifPendentesHora', 'fuso', 'gcal', 'gcalRegras', 'gcalPedir'];
+  const pedeRobo = (op) =>
+    op.type === 'set' || op.type === 'merge'
+      ? ['dailyTasks', 'recurringTasks', 'devices'].includes(op.col)
+      : op.type === 'update' && ['dailyTasks', 'recurringTasks'].includes(op.col) && ROBO_TAREFA.some((k) => k in (op.data || {}));
+  const recado = () => ({ roboPedir: fs.serverTimestamp() });
+
   // Partes dos arquivos: direto pela API do Firestore, com o login da pessoa (as regras valem igual).
   const REST = `https://firestore.googleapis.com/v1/projects/${firebaseConfig.projectId}/databases/(default)/documents`;
   const arqBase = () => `users/${uid}/arquivos`;
@@ -266,8 +276,11 @@ async function createFirebase() {
       return rows(await fs.getDocs(q));
     },
     async batch(ops) {
+      const avisa = ops.some(pedeRobo);
       for (let i = 0; i < ops.length; i += 450) {
         const b = fs.writeBatch(fdb);
+        // O recado vai junto com a última leva, na mesma gravação (vale sem internet e não custa outra ida ao servidor).
+        if (avisa && i + 450 >= ops.length) b.set(fs.doc(fdb, 'users', uid), { ...recado(), uid }, { merge: true });
         for (const op of ops.slice(i, i + 450)) {
           const ref = docRef(op.col, op.id);
           if (op.type === 'set') b.set(ref, clean({ ...op.data, uid }));
@@ -283,7 +296,8 @@ async function createFirebase() {
       const snap = await fs.getDoc(fs.doc(fdb, 'users', uid));
       return snap.exists() ? snap.data() : null;
     },
-    setProfile: (patch) => fs.setDoc(fs.doc(fdb, 'users', uid), clean({ ...patch, uid }), { merge: true }),
+    setProfile: (patch) =>
+      fs.setDoc(fs.doc(fdb, 'users', uid), clean({ ...patch, uid, ...(ROBO_PERFIL.some((k) => k in patch) ? recado() : {}) }), { merge: true }),
   };
 }
 
