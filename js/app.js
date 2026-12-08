@@ -72,6 +72,11 @@ const DEFAULT_PROFILE = {
 };
 // Google Agenda (v57). Na v61 o endereço secreto saiu: o robô lê a agenda com o login do dono, pelo ID dela.
 // O ID fica guardado dentro de um endereço sem segredo, no formato de sempre (as versões antigas do app entendem).
+// v63: nas outras contas liberadas quem lê a agenda é um script do Google que roda na conta de cada pessoa, depois
+// que ela permite neste endereço. Ele grava `conta` (hora da última leitura) em agendaSync/estado.
+const GCAL_APP = 'https://script.google.com/macros/s/AKfycbxr2tdMRZGUhebzd50vCMxE8aZNr2OHTAamUVQQp7oocntsjTKtMF8YGrU6q5s6ElvTEA/exec';
+const gcalOutra = () => !S.isAdmin && !isDemo;
+const gcalViva = (conta, min) => Number(conta) > 0 && Date.now() - Number(conta) < min * 60000;
 const GCAL_CAL = /^[A-Za-z0-9._@#-]{3,190}$/;
 const gcalUrl = (cal) => `https://calendar.google.com/calendar/ical/${encodeURIComponent(cal)}/public/basic.ics`;
 // O ID da agenda a partir do que foi escolhido, digitado ou colado (do endereço antigo, só o ID é aproveitado).
@@ -1854,10 +1859,11 @@ function gcalCarrega() {
         tarefas: rows.map(normTarefa).filter((t) => t.origem === 'google' && !t.removido && t.gcal && typeof t.gcal.k === 'string'),
         lida: Number(est?.em) || 0,
         erro: est?.erro && typeof est.erro === 'object' ? est.erro : {},
+        conta: Number(est?.conta) || 0,
       }),
     )
     .catch((err) => {
-      pronto({ tarefas: [], lida: 0, erro: {} });
+      pronto({ tarefas: [], lida: 0, erro: {}, conta: 0 });
       toast(errMsg(err));
     })
     .finally(() => (gcalBusy = false));
@@ -1873,7 +1879,10 @@ const haQuanto = (ms) => {
 };
 const gcalLidaTxt = (f) => (f.lida ? `Lida ${haQuanto(f.lida)}.` : 'Ainda não foi lida: a primeira vez leva alguns minutos.');
 // Enquanto o robô não respondeu a um pedido: o aviso de "buscando" no lugar da hora da última leitura (v62).
-const gcalBuscaTxt = () => '<span class="ga-busca"><i class="ga-gira"></i>Buscando… até 5 min</span>';
+const gcalBuscaTxt = () => `<span class="ga-busca"><i class="ga-gira"></i>Buscando… até ${gcalOutra() ? 15 : 5} min</span>`;
+// Outra conta: a leitura parou (a pessoa tirou a permissão no Google ou ficou muito tempo sem agenda ligada).
+const gcalParou = (f) => gcalOutra() && !!f && S.profile.gcal.length > 0 && !gcalBusca && !gcalViva(f.conta, 120);
+const gcalParouTxt = () => `A leitura da agenda parou. <a class="ga-permitir" href="${GCAL_APP}" target="_blank" rel="noopener">Permitir de novo</a>`;
 const gcalErros = (f) => S.profile.gcal.filter((a) => f.erro[a.id]).map((a) => a.nome || 'Agenda');
 
 function rotinaAgenda() {
@@ -1922,6 +1931,7 @@ function rotinaAgenda() {
       <p class="muted sm">${gcalBusca ? gcalBuscaTxt() : gcalLidaTxt(f)}</p>
       <button type="button" class="btn ghost sm" data-action="gcal-pedir"${gcalBusca ? ' disabled' : ''}>Buscar agora</button>
     </div>
+    ${gcalParou(f) ? `<p class="ga-erro">${gcalParouTxt()}</p>` : ''}
     ${erros.length ? `<p class="ga-erro">Não consegui ler: ${erros.map(esc).join(', ')}. Confira em <a href="#/ajustes" data-action="aj-aba" data-aba="dia">Ajustes</a>.</p>` : ''}
     ${
       todos.length
@@ -2031,6 +2041,7 @@ function gcalEspera() {
   gcalBusca = S.profile.gcal.length ? pedido : 0; // sem agenda ligada não há o que esperar
   if (!gcalBusca) return;
   let n = 0;
+  const outra = gcalOutra(); // lida a cada 15 min: olha 1 vez por minuto, por até 17 min
   const fim = (msg) => {
     clearInterval(gcalTimer);
     if (gcalBusca !== pedido) return false;
@@ -2041,14 +2052,14 @@ function gcalEspera() {
   gcalTimer = setInterval(async () => {
     if (!S.user || S.profile.gcalPedir !== pedido) return fim('');
     if (document.hidden) return;
-    if (++n > 24) return fim('A agenda ainda não respondeu. Tente de novo daqui a pouco.') && !modal.open && render();
+    if (++n > (outra ? 17 : 24)) return fim('A agenda ainda não respondeu. Tente de novo daqui a pouco.') && !modal.open && render();
     const est = await db.get('agendaSync', 'estado').catch(() => null);
     if (!(Number(est?.em) > pedido - 5000) || S.profile.gcalPedir !== pedido) return;
     if (!fim('Agenda atualizada.')) return;
     S.gcalFut = null;
     if (modal.open) recarregarDias = true;
     else recarregaDias();
-  }, 20000);
+  }, outra ? 60000 : 20000);
 }
 // As tarefas da agenda daqui para a frente em que a pessoa ainda não mexeu: só essas uma regra muda ou tira.
 async function gcalIntocadas(filtro) {
@@ -2083,7 +2094,7 @@ function gcalCard() {
       <button type="button" class="btn soft" data-action="gcal-nova">${icon('plus')}Agenda</button>
       ${ags.length ? '<button type="button" class="btn ghost" data-action="rotina-agenda">Ver o que vem</button>' : ''}
     </div>
-    ${ags.length && (gcalBusca || f) ? `<p class="hint">${gcalBusca ? gcalBuscaTxt() : gcalLidaTxt(f)}</p>` : ''}
+    ${ags.length && (gcalBusca || f) ? `<p class="hint">${gcalBusca ? gcalBuscaTxt() : gcalParou(f) ? gcalParouTxt() : gcalLidaTxt(f)}</p>` : ''}
   </section>`;
 }
 function openGcal(i) {
@@ -2099,15 +2110,26 @@ function openGcal(i) {
 // Ligar agenda (v61): a pessoa escolhe na lista das agendas dela, que o robô deixa pronta. Sem a lista (primeira vez),
 // vale o e-mail do Google, que é o ID da agenda principal.
 let gcalAbrindo = false;
+let gcalVolta = 0; // a pessoa foi ao Google permitir: na volta, abre a lista de agendas (2) ou só atualiza a tela (1)
 async function openGcalNova() {
   if (gcalAbrindo) return;
   gcalAbrindo = true;
   const est = await db.get('agendaSync', 'estado').catch(() => null);
   gcalAbrindo = false;
+  // Outra conta: antes de escolher a agenda, a pessoa permite a leitura no Google (uma vez só).
+  if (gcalOutra() && !gcalViva(est?.conta, 40)) {
+    return openModal(`<div class="modal-body ga-perm">
+      ${modalHead('Ligar agenda')}
+      <p class="muted">O Google vai pedir a sua permissão para ler a agenda. Entre com a mesma conta deste app.</p>
+      <a class="btn primary ga-permitir" href="${GCAL_APP}" target="_blank" rel="noopener">Permitir no Google</a>
+      <p class="hint">Se o Google avisar que não verificou o app, toque em “Avançado” e continue.</p>
+    </div>`);
+  }
   const ligadas = new Set(S.profile.gcal.map((a) => gcalCal(a.url).toLowerCase()));
   const todas = gcalListaLimpa(est?.lista);
   const lista = todas.filter((a) => !ligadas.has(a.c.toLowerCase()));
   if (todas.length && !lista.length) return toast('Todas as suas agendas já estão ligadas.');
+  if (gcalOutra() && !lista.length) return toast('Não achei agendas nessa conta do Google.');
   const email = gcalCal(String(S.user?.email || '').toLowerCase());
   openModal(`<form class="modal-body" data-form="gcal" data-i="">
     ${modalHead('Ligar agenda')}
@@ -6480,6 +6502,11 @@ document.addEventListener('click', async (e) => {
   if (sheet?.classList.contains('open') && !e.target.closest('[data-action="more"]') && !e.target.closest('.sheet-panel')) {
     sheet.classList.remove('open');
   }
+  if (e.target.closest('.ga-permitir')) {
+    gcalVolta = e.target.closest('.ga-perm') ? 2 : 1;
+    setTimeout(closeModal, 400); // depois do clique: fechar antes cancelaria a abertura do endereço
+    return;
+  }
   const el = e.target.closest('[data-action]');
   if (!el || el.disabled) return;
   const fn = Object.hasOwn(ACTIONS, el.dataset.action) ? ACTIONS[el.dataset.action] : null;
@@ -6655,7 +6682,14 @@ document.addEventListener('keydown', (e) => {
 // Ao sair da página ou do app, salva o que ainda estiver sendo digitado.
 window.addEventListener('pagehide', flushSaves);
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) flushSaves();
+  if (document.hidden) return flushSaves();
+  if (!gcalVolta || !S.user) return;
+  const veio = gcalVolta;
+  gcalVolta = 0;
+  S.gcalFut = null;
+  if (modal.open) return;
+  if (veio === 2) openGcalNova().catch(() => {});
+  else render();
 });
 
 window.addEventListener('hashchange', () => {

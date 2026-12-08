@@ -7314,3 +7314,8 @@ button.doc-card:focus-visible { outline: 3px solid var(--accent); outline-offset
 @keyframes ga-gira { to { transform: rotate(360deg); } }
 .ga-topo .btn:disabled { opacity: 0.45; cursor: default; }
 @media (prefers-reduced-motion: reduce) { .ga-gira { animation-duration: 2.4s; } }
+
+/* v63: Google Agenda nas outras contas: janela de permissão. */
+.ga-perm .btn { display: flex; justify-content: center; margin: 14px 0 10px; text-decoration: none; }
+.ga-perm p { margin: 0; }
+.ga-erro a, .hint a.ga-permitir { color: inherit; font-weight: 700; text-decoration: underline; }
