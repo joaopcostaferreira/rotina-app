@@ -28,6 +28,10 @@ const DOCS = [
   ['titulo', 'Título de Eleitor', 'Título', 'pf', '#854d0e', '#d99a06', 'urna'],
   ['quitacao', 'Situação Eleitoral', 'Quitação', 'pf', '#3f6212', '#65a30d', 'medalha'],
   ['reservista', 'Dispensa Militar', 'CDI', 'pf', '#3b4424', '#74843f', 'escudo'],
+  // v65
+  ['certidao', 'Certidão de Nascimento', 'Certidão', 'pf', '#9f1239', '#f43f5e', 'pezinhos'],
+  ['nis', 'NIS / PIS', 'NIS/PIS', 'pf', '#86198f', '#d946ef', 'nis'],
+  ['ctps', 'Carteira de Trabalho', 'CTPS', 'pf', '#5b3a1e', '#a86b32', 'ctps'],
   ['pf-outro', 'Outro documento', '', 'pf', '#334155', '#64748b', 'arquivo'],
   ['pass-br', 'Passaporte Brasileiro', 'Brasil', 'pass', '#0a2552', '#1c4fa0', 'globo', 'br'],
   ['pass-pt', 'Passaporte Português', 'Portugal', 'pass', '#5a1020', '#a01d33', 'globo', 'pt'],
@@ -48,6 +52,8 @@ const BANDEIRAS = {
   ie: '<rect width="10" height="20" fill="#169b62"/><rect x="10" width="10" height="20" fill="#fff"/><rect x="20" width="10" height="20" fill="#ff883e"/>',
 };
 const bandeira = (cc) => (Object.hasOwn(BANDEIRAS, cc || '') ? `<svg class="doc-flag" viewBox="0 0 30 20" aria-hidden="true">${BANDEIRAS[cc]}</svg>` : '');
+// Celular e tablet (sem mouse): o documento muda de lugar segurando o dedo nele (v65), sem o arrastar do navegador.
+const TOQUE = typeof matchMedia === 'function' && matchMedia('(hover: none)').matches;
 const SUG_GRUPOS = ['Documentos pessoais', 'Documentos da empresa', 'Documentos jurídicos'];
 
 export function createNotas(ctx) {
@@ -588,7 +594,7 @@ export function createNotas(ctx) {
     const sel = S.notaSel;
     const marcada = !!sel?.has(e.id);
     return `<li><button type="button" class="doc-card${marcada ? ' sel' : ''}" style="${temaDoc(docDe(e))}" data-id="${esc(e.id)}"
-      ${sel ? `data-action="nota-marca" aria-pressed="${marcada}"` : 'data-action="nota-open" draggable="true"'}>
+      ${sel ? `data-action="nota-marca" aria-pressed="${marcada}"` : `data-action="nota-open"${TOQUE ? '' : ' draggable="true"'}`}>
       ${docMiolo(e, sel ? `<span class="journal-check" aria-hidden="true">${marcada ? icon('check') : ''}</span>` : '')}</button></li>`;
   }
   const pintaFrente = (e) => {
@@ -598,10 +604,13 @@ export function createNotas(ctx) {
   // Na lista, os documentos ficam em dois blocos: pessoa física (com os passaportes) e pessoa jurídica.
   // Na janela "Novo documento" os passaportes continuam à parte, porque são muitos tipos.
   const DOC_BLOCOS = [['pf', 'Documentos PF', 'pessoa'], ['pj', 'Documentos PJ', 'predio']];
+  // Ordem escolhida pelo usuário, arrastando (v65): campo "ordem". Sem ordem (documento novo) fica na frente.
+  const ordemDe = (e) => (Number.isFinite(e.ordem) ? e.ordem : -1);
+  const porOrdem = (lista) => lista.map((e, i) => [e, i]).sort(([a, i], [b, j]) => ordemDe(a) - ordemDe(b) || i - j).map(([e]) => e);
   function docsHTML(docs, comTitulo) {
     const partes = DOC_BLOCOS.map(([b, nome, ic]) => [nome, ic, docs.filter((e) => (docDe(e)[3] === 'pj' ? 'pj' : 'pf') === b)]).filter((x) => x[2].length);
     const titulo = comTitulo || partes.length > 1;
-    return partes.map(([nome, ic, lista]) => `${titulo ? `<h2 class="journal-sec">${icon(ic)}${nome}</h2>` : ''}<ul class="doc-list">${lista.map(docHTML).join('')}</ul>`).join('');
+    return partes.map(([nome, ic, lista]) => `${titulo ? `<h2 class="journal-sec">${icon(ic)}${nome}</h2>` : ''}<ul class="doc-list">${porOrdem(lista).map(docHTML).join('')}</ul>`).join('');
   }
   // Numa lista, os documentos vêm antes das anotações, cada um na sua grade.
   function blocosHTML(lista, opt) {
@@ -1301,21 +1310,112 @@ export function createNotas(ctx) {
   let arrastando = null;
   const temArquivos = (ev) => [...(ev.dataTransfer?.types || [])].includes('Files');
   const limpaAlvo = () => document.querySelectorAll('.alvo-on').forEach((x) => x.classList.remove('alvo-on'));
+  // Mudar a ordem dos documentos (v65): no computador, arrastando o cartão para cima de outro da mesma lista;
+  // no celular, segurando o dedo no cartão até ele levantar e depois arrastando.
+  let docArrasta = null; // <li> do documento que está sendo arrastado
+  let docMudou = false;
+  let soltouEm = 0;
+  const trocaLugar = (a, b) => {
+    const irmaos = [...a.parentElement.children];
+    if (irmaos.indexOf(a) < irmaos.indexOf(b)) b.after(a);
+    else b.before(a);
+  };
+  function salvaOrdem(ul) {
+    if (!ul) return;
+    const ops = [];
+    [...ul.querySelectorAll('.doc-card[data-id]')].forEach((b, i) => {
+      const e = S.journal?.[b.dataset.id];
+      if (!e || e.ordem === i + 1) return;
+      e.ordem = i + 1;
+      if (!e.nova) ops.push({ type: 'merge', col: 'journal', id: e.id, data: { ordem: i + 1 } });
+    });
+    if (ops.length) persist(db.batch(ops));
+  }
+  let toque = null;
+  const fimToque = () => {
+    if (!toque) return;
+    clearTimeout(toque.timer);
+    if (toque.ativo) {
+      toque.li.classList.remove('doc-arrasta');
+      document.body.classList.remove('doc-ordenando');
+      soltouEm = Date.now();
+      if (toque.mudou) salvaOrdem(toque.li.parentElement);
+    }
+    toque = null;
+  };
+  document.addEventListener('pointerdown', (ev) => {
+    if (ev.pointerType !== 'touch' || S.notaSel || toque) return;
+    const li = ev.target.closest?.('.doc-list > li');
+    if (!li?.querySelector('.doc-card[data-action="nota-open"]')) return;
+    const t = { li, x: ev.clientX, y: ev.clientY, ativo: false, mudou: false };
+    t.timer = setTimeout(() => {
+      if (toque !== t) return;
+      t.ativo = true;
+      li.classList.add('doc-arrasta');
+      document.body.classList.add('doc-ordenando');
+      navigator.vibrate?.(15);
+    }, 420);
+    toque = t;
+  });
+  document.addEventListener('pointermove', (ev) => {
+    if (!toque) return;
+    if (!toque.ativo) {
+      if (Math.hypot(ev.clientX - toque.x, ev.clientY - toque.y) > 8) fimToque(); // estava rolando a tela
+      return;
+    }
+    const li = document.elementFromPoint(ev.clientX, ev.clientY)?.closest?.('.doc-list > li');
+    if (li && li !== toque.li && li.parentElement === toque.li.parentElement) {
+      trocaLugar(toque.li, li);
+      toque.mudou = true;
+    }
+    if (ev.clientY < 70) window.scrollBy(0, -10);
+    else if (ev.clientY > window.innerHeight - 70) window.scrollBy(0, 10);
+  });
+  // Com o cartão levantado, o dedo arrasta o cartão em vez de rolar a tela.
+  document.addEventListener('touchmove', (ev) => toque?.ativo && ev.cancelable && ev.preventDefault(), { passive: false });
+  document.addEventListener('pointerup', fimToque);
+  document.addEventListener('pointercancel', fimToque);
+  document.addEventListener('contextmenu', (ev) => toque && ev.target.closest?.('.doc-list') && ev.preventDefault());
+  // Soltou o cartão: o toque não abre o documento.
+  document.addEventListener('click', (ev) => {
+    if (Date.now() - soltouEm < 600 && ev.target.closest?.('.doc-list')) {
+      ev.preventDefault();
+      ev.stopPropagation();
+    }
+  }, true);
+
   document.addEventListener('dragstart', (ev) => {
     const it = ev.target.closest?.('.journal-item[draggable="true"], .doc-card[draggable="true"]');
     const e = it && S.journal?.[it.dataset.id];
     if (!e) return;
+    docArrasta = it.matches('.doc-card') ? it.closest('.doc-list > li') : null;
+    docMudou = false;
     arrastando = [e.id];
     ev.dataTransfer.effectAllowed = 'move';
     ev.dataTransfer.setData('text/plain', tituloDe(e));
     document.body.classList.add('arrastando-nota');
   });
   document.addEventListener('dragend', () => {
+    if (docArrasta && docMudou) salvaOrdem(docArrasta.parentElement);
+    docArrasta?.classList.remove('doc-arrasta');
+    docArrasta = null;
     arrastando = null;
     document.body.classList.remove('arrastando-nota');
     limpaAlvo();
   });
   document.addEventListener('dragover', (ev) => {
+    const li = docArrasta && ev.target.closest?.('.doc-list > li');
+    if (li && li.parentElement === docArrasta.parentElement) {
+      ev.preventDefault();
+      ev.dataTransfer.dropEffect = 'move';
+      limpaAlvo();
+      docArrasta.classList.add('doc-arrasta');
+      if (li !== docArrasta) {
+        trocaLugar(docArrasta, li);
+        docMudou = true;
+      }
+      return;
+    }
     const alvo = arrastando
       ? ev.target.closest?.('[data-drop-grupo]')
       : S.notaId && temArquivos(ev)

@@ -390,12 +390,25 @@ function applyTheme() {
 
 // Repete toda semana (dias da semana) ou todo mês (um dia do mês; em mês curto, cai no último dia).
 const lastDayOf = (date) => Number(U.addDays(`${U.addMonths(date.slice(0, 7), 1)}-01`, -1).slice(8));
+// v65: escala, a cada N dias contando do primeiro dia (ex.: 12x36 = a cada 2 dias, dia sim, dia não).
+const DATA_YMD = /^\d{4}-\d{2}-\d{2}$/;
+const cicloOk = (r) => Number.isInteger(r.cicloDias) && r.cicloDias >= 1 && r.cicloDias <= 60 && DATA_YMD.test(r.cicloInicio || '');
 function repeatsOn(r, date) {
   if (r.repete === 'mes') return Number(date.slice(8)) === Math.min(r.diaDoMes || 1, lastDayOf(date));
+  if (r.repete === 'ciclo') {
+    if (!cicloOk(r)) return false;
+    const n = Math.round((Date.parse(`${date}T12:00:00Z`) - Date.parse(`${r.cicloInicio}T12:00:00Z`)) / 864e5);
+    return n >= 0 && n % r.cicloDias === 0;
+  }
   return (r.diasDaSemana || []).includes(U.weekdayOf(date));
 }
 const recurringApplies = (r, date) => r.ativo !== false && repeatsOn(r, date) && (!r.inicio || date >= r.inicio);
 const isMensal = (r) => r.repete === 'mes';
+const isCiclo = (r) => r.repete === 'ciclo';
+const cicloTxt = (r) => (r.cicloDias === 1 ? 'todo dia' : r.cicloDias === 2 ? 'dia sim, dia não' : `a cada ${Number(r.cicloDias) || 0} dias`);
+// Etiqueta de quando repete (lista da rotina, cliente, importar).
+const quandoHTML = (r, cls = 'chip month-chip') =>
+  isMensal(r) ? `<span class="${cls}">todo dia ${Number(r.diaDoMes) || 1}</span>` : isCiclo(r) ? `<span class="${cls}">${cicloTxt(r)}</span>` : dayDots(r.diasDaSemana || [], 'sm');
 
 // O id é fixo (rotina + data): gerar duas vezes nunca duplica a tarefa.
 const instanceFrom = (r, date) => ({
@@ -410,6 +423,7 @@ const instanceFrom = (r, date) => ({
   fimAberto: !!r.fimAberto,
   aviso: r.aviso ?? null,
   avisoAntes: r.avisoAntes ?? null,
+  sobre: !!r.sobre,
   concluido: false,
   origem: 'fixa',
   recurringTaskId: r.id,
@@ -424,9 +438,16 @@ function ensureDay(date) {
     const existing = (await db.where('dailyTasks', 'data', '==', date)).map(normTarefa);
     const have = new Set(existing.map((t) => t.recurringTaskId).filter(Boolean));
     const created = S.recurring.filter((r) => recurringApplies(r, date) && !have.has(r.id)).map((r) => instanceFrom(r, date));
+    const muda = cobertura(date, [...existing, ...created]);
+    const novos = new Set(created);
     // Grava juntando (merge) e sem "concluido/removido": se outro aparelho já criou e mexeu nessa tarefa
-    // (sem internet aqui, por exemplo), o que foi feito lá não é apagado.
-    persist(db.batch(created.map(({ concluido, removido, ...data }) => ({ type: 'merge', col: 'dailyTasks', id: data.id, data }))));
+    // (sem internet aqui, por exemplo), o que foi feito lá não é apagado. A exceção é a tarefa coberta pela escala (v65).
+    persist(
+      db.batch([
+        ...created.map(({ concluido, removido, cobertoPor, ...data }) => ({ type: 'merge', col: 'dailyTasks', id: data.id, data: cobertoPor ? { ...data, removido, cobertoPor } : data })),
+        ...muda.filter((t) => !novos.has(t)).map((t) => ({ type: 'merge', col: 'dailyTasks', id: t.id, data: { removido: t.removido, cobertoPor: t.cobertoPor } })),
+      ]),
+    );
     S.days[date] = [...existing, ...created];
     S.ensured.add(date);
     return S.days[date];
@@ -462,11 +483,53 @@ function ensureRange(from, to) {
 }
 
 // O que o dia terá depois de gerar a rotina (sem gravar nada).
-function projected(date) {
+function projBruto(date) {
   const existing = S.days[date] || [];
   const have = new Set(existing.map((t) => t.recurringTaskId).filter(Boolean));
   const virt = S.recurring.filter((r) => recurringApplies(r, date) && !have.has(r.id)).map((r) => instanceFrom(r, date));
   return [...existing, ...virt];
+}
+function projected(date) {
+  const lista = projBruto(date);
+  const fx = faixasSobre(date, lista);
+  if (!fx.length) return lista;
+  const salvas = new Set(S.days[date] || []);
+  return lista.filter((t) => salvas.has(t) || !cobre(fx, t));
+}
+
+// v65: tarefa fixa que sobrescreve (ex.: turno de trabalho). No dia dela, as outras tarefas da rotina que caem inteiras
+// dentro do horário dela saem do dia (removido + cobertoPor), sem mexer na rotina; se a escala mudar, elas voltam.
+// Só vale para a tarefa que ninguém tocou (sem tempo, notas, conclusão, horário ajustado ou "manter").
+// O que cruza só em parte fica cortado no desenho do dia (viewHoje), como no evento da agenda que sobrescreve.
+function faixasSobre(date, lista) {
+  const fx = [];
+  const add = (t, off) => {
+    if (!t.sobre || t.removido || !t.horario || t.fimAberto) return;
+    const s = U.toMin(t.horario) - off;
+    if (s + duracao(t) > 0) fx.push([s, s + duracao(t)]);
+  };
+  for (const t of lista) add(t, 0);
+  const ontem = U.addDays(date, -1);
+  for (const t of projBruto(ontem)) add(t, 1440); // o turno da véspera que passa da meia-noite
+  return fx;
+}
+const cobre = (fx, t) => {
+  if (t.sobre || !t.horario || !t.recurringTaskId) return false;
+  const s = U.toMin(t.horario);
+  return fx.some(([a, b]) => s >= a && s + duracao(t) <= b);
+};
+function cobertura(date, lista) {
+  const fx = faixasSobre(date, lista);
+  const muda = [];
+  for (const t of lista) {
+    if (!t.recurringTaskId || t.sobre || t.manter || t.ajustado || temRegistro(t)) continue;
+    const coberta = cobre(fx, t);
+    if (coberta && !t.removido) Object.assign(t, { removido: true, cobertoPor: true });
+    else if (!coberta && t.removido && t.cobertoPor) Object.assign(t, { removido: false, cobertoPor: false });
+    else continue;
+    muda.push(t);
+  }
+  return muda;
 }
 const statsTasks = (date) => (S.ensured.has(date) ? S.days[date] : projected(date));
 
@@ -1346,7 +1409,7 @@ function viewPainel() {
         .join('')}</div>
       <p class="muted sm">Em cima de cada barra: tarefas feitas e o total do dia.</p>
     </section>
-    ${vemAiCard(today)}
+    <div class="dash-start">${turnoCards()}${vemAiCard(today)}</div>
     <section class="card pend">
       <h2 class="card-title">${icon('hoje')}Pendentes hoje <span class="count">${pend.length}</span></h2>
       ${pend.length ? `<ul class="tasks">${pend.slice(0, 8).map((t) => taskRow(t, { showCat: true })).join('')}</ul>` : '<p class="muted">Nenhuma pendência. 👏</p>'}
@@ -1359,6 +1422,51 @@ function viewPainel() {
       </section>
     </div>
   </div>`;
+}
+
+// Painel › turno de trabalho (v65): tarefa fixa com "Mostrar no Painel". Mostra o próximo turno e quanto falta;
+// faltando menos de 12 h (ou durante o turno), o cartão fica vermelho.
+function proxTurno(r, agora) {
+  const hoje = U.todayStr();
+  for (let i = -1; i <= 62; i++) {
+    const d = U.addDays(hoje, i);
+    const t = visible(statsTasks(d)).find((x) => x.recurringTaskId === r.id && x.horario && !fechada(x));
+    if (!t) continue;
+    const ini = new Date(`${d}T${t.horario}:00`).getTime();
+    const fim = ini + duracao(t) * 60000;
+    if (fim > agora) return { t, ini, fim };
+  }
+  return null;
+}
+function faltaTxt(ms) {
+  const min = Math.max(1, Math.round(ms / 60000));
+  const d = Math.floor(min / 1440);
+  const h = Math.floor((min % 1440) / 60);
+  const m = min % 60;
+  // Espaço que não quebra entre o número e a unidade ("7 h" fica junto na linha).
+  if (d) return `${d}\u00a0dia${d > 1 ? 's' : ''}${h ? ` e ${h}\u00a0h` : ''}`;
+  if (h) return `${h}\u00a0h${m ? ` ${m}\u00a0min` : ''}`;
+  return `${m}\u00a0min`;
+}
+function turnoCards() {
+  const agora = Date.now();
+  return S.recurring
+    .filter((r) => r.painel && r.ativo !== false)
+    .map((r) => [r, proxTurno(r, agora)])
+    .filter(([, p]) => p)
+    .map(([r, { t, ini, fim }]) => {
+      const nele = ini <= agora;
+      const alerta = nele || ini - agora < 12 * 3600000;
+      const hhmmDe = (ms) => new Date(ms).toTimeString().slice(0, 5);
+      const dif = difDias(t.data, U.todayStr());
+      const dia = dif === 0 ? 'Hoje' : dif === 1 ? 'Amanhã' : dif === -1 ? 'Desde ontem' : U.fmtDiaMini(t.data);
+      return `<button type="button" class="card turno${alerta ? ' alerta' : ''}" style="--c:${colorOf(t)}" data-action="dia-abrir" data-date="${t.data}">
+        <span class="turno-ic">${icon('clientes')}</span>
+        <span class="turno-b"><small>${esc(r.titulo)}</small><strong>${nele ? 'Trabalhando agora' : `Começa em ${faltaTxt(ini - agora)}`}</strong>
+          <em>${nele ? `Até ${hhmmDe(fim)}` : `${dia} · ${hhmmDe(ini)} às ${hhmmDe(fim)}`}</em></span>
+      </button>`;
+    })
+    .join('');
 }
 
 // Painel › "Vem aí" (v57): a próxima data importante em destaque e, embaixo, o que está chegando
@@ -1526,9 +1634,9 @@ function viewHoje() {
   }
   // Evento da agenda marcado para sobrescrever (v60): as outras tarefas planejadas abrem espaço para ele, só no desenho
   // deste dia (nada muda na tarefa nem na rotina). Se não sobrar nada da outra, as duas ficam lado a lado.
-  const abrem = items.filter((x) => !x.sp.real && !x.t.naoFeito && gcalRegraDe(x.t)?.sobre);
+  const abrem = items.filter((x) => !x.sp.real && !x.t.naoFeito && (x.t.sobre || gcalRegraDe(x.t)?.sobre));
   if (abrem.length) {
-    for (const x of items.filter((y) => !y.sp.real && !y.t.manter && !gcalRegraDe(y.t)?.sobre)) {
+    for (const x of items.filter((y) => !y.sp.real && !y.t.manter && !y.t.sobre && !gcalRegraDe(y.t)?.sobre)) {
       let partes = [[x.s, x.e]];
       for (const r of abrem) partes = partes.flatMap(([a, b]) => (r.e <= a || r.s >= b ? [[a, b]] : [[a, r.s], [r.e, b]]).filter(([c, d]) => d - c >= 5));
       if (!partes.length || (partes.length === 1 && partes[0][0] === x.s && partes[0][1] === x.e)) continue;
@@ -1774,10 +1882,11 @@ function viewRotina() {
   const sel = S.rotinaDia;
   const hojeD = U.weekdayOf(U.todayStr());
   const porDia = typeof sel === 'number';
-  const semanais = S.recurring.filter((r) => !isMensal(r));
+  const semanais = S.recurring.filter((r) => !isMensal(r) && !isCiclo(r));
   const mensais = S.recurring.filter(isMensal);
+  const ciclos = S.recurring.filter(isCiclo);
   const doDia = (d) => semanais.filter((r) => (r.diasDaSemana || []).includes(d));
-  const list = (sel === 'all' ? [...S.recurring] : sel === 'mes' ? mensais : doDia(sel)).sort(
+  const list = (sel === 'all' ? [...S.recurring] : sel === 'mes' ? mensais : sel === 'ciclo' ? ciclos : doDia(sel)).sort(
     (a, b) => (isMensal(a) && isMensal(b) ? a.diaDoMes - b.diaDoMes : 0) || U.byHorarioTitulo(a, b),
   );
   const groups = [...S.categories, { id: '_sem', nome: 'Sem categoria', cor: '#94a3b8' }];
@@ -1793,7 +1902,7 @@ function viewRotina() {
       <button type="button" class="rt-main" data-action="edit-rec" data-id="${r.id}">
         <span class="rt-h">${r.horario ? `<strong>${esc(r.horario)}</strong>${dur ? `<small>${dur}</small>` : ''}` : '<small>sem hora</small>'}</span>
         <span class="rt-b"><strong>${esc(r.titulo)}</strong>${sub ? `<small>${sub}</small>` : ''}${
-          porDia ? '' : `<span class="rt-q">${isMensal(r) ? `<span class="chip month-chip">todo dia ${Number(r.diaDoMes) || 1}</span>` : dayDots(r.diasDaSemana || [], 'sm')}</span>`
+          porDia ? '' : `<span class="rt-q">${quandoHTML(r)}</span>`
         }</span>
       </button>
     </li>`;
@@ -1809,8 +1918,8 @@ function viewRotina() {
     corpo = rotinaAgenda();
   } else if (!list.length) {
     corpo = emptyState(
-      sel === 'all' ? 'Sua rotina está vazia' : sel === 'mes' ? 'Nenhuma tarefa mensal' : `Nada fixo ${ROT_TODO[sel].toLowerCase()}`,
-      'Crie tarefas que se repetem, como “Oração da manhã” todos os dias ou “Relatório” às sextas.',
+      sel === 'all' ? 'Sua rotina está vazia' : sel === 'mes' ? 'Nenhuma tarefa mensal' : sel === 'ciclo' ? 'Nenhuma escala' : `Nada fixo ${ROT_TODO[sel].toLowerCase()}`,
+      sel === 'ciclo' ? 'Escala é o que repete a cada tantos dias, como o trabalho 12x36 (dia sim, dia não).' : 'Crie tarefas que se repetem, como “Oração da manhã” todos os dias ou “Relatório” às sextas.',
     );
   } else if (porDia) {
     const min = minDe(list);
@@ -1836,7 +1945,7 @@ function viewRotina() {
     <button type="button" class="btn primary" data-action="new-rec">${icon('plus')}<span>Tarefa fixa</span></button>
   </header>
   <div class="rt-week" role="group" aria-label="Dia da semana">${U.ORDEM_SEMANA.map(dia).join('')}</div>
-  <div class="rt-pills">${pill('all', 'Todas', S.recurring.length)}${pill('mes', 'Todo mês', mensais.length)}${pill('agenda', `${icon('calendario')}Agenda`, '')}</div>
+  <div class="rt-pills">${pill('all', 'Todas', S.recurring.length)}${pill('mes', 'Todo mês', mensais.length)}${pill('ciclo', 'Escala', ciclos.length)}${pill('agenda', `${icon('calendario')}Agenda`, '')}</div>
   ${corpo}
   ${sel === 'agenda' ? '' : '<p class="muted sm rt-dica">Para mudar só um dia específico, use o <a href="#/calendario">calendário</a>.</p>'}`;
 }
@@ -2202,7 +2311,7 @@ function viewClientes() {
           ? `<details class="cli-fixas"><summary>${icon('rotina')}${recs.length} tarefa${recs.length > 1 ? 's' : ''} fixa${recs.length > 1 ? 's' : ''}</summary><ul class="mini">${recs
               .map(
                 (r) => `<li><button type="button" data-action="edit-rec" data-id="${r.id}">
-                <span>${esc(r.titulo)}${r.horario ? ` <small>${esc(r.horario)}</small>` : ''}</span>${isMensal(r) ? `<small class="muted">todo dia ${Number(r.diaDoMes) || 1}</small>` : dayDots(r.diasDaSemana || [], 'sm')}</button></li>`,
+                <span>${esc(r.titulo)}${r.horario ? ` <small>${esc(r.horario)}</small>` : ''}</span>${quandoHTML(r, 'muted sm')}</button></li>`,
               )
               .join('')}</ul></details>`
           : ''
@@ -4040,16 +4149,20 @@ async function planImport(data) {
   const itensDe = (cat) => allItens(atual(cat));
 
   const recKeys = new Set();
-  const recKey = (r) => [norm(r.titulo), r.categoriaId, r.clienteId || '', r.horario, r.repete === 'mes' ? `m${r.diaDoMes}` : (r.diasDaSemana || []).join(',')].join('|');
+  const recKey = (r) => [norm(r.titulo), r.categoriaId, r.clienteId || '', r.horario, r.repete === 'mes' ? `m${r.diaDoMes}` : r.repete === 'ciclo' ? `c${r.cicloDias}@${r.cicloInicio}` : (r.diasDaSemana || []).join(',')].join('|');
   S.recurring.forEach((r) => recKeys.add(recKey(r)));
   for (const it of Array.isArray(data.rotina) ? data.rotina : []) {
     const titulo = String(it?.titulo ?? '').trim();
     const rotulo = titulo || '(sem título)';
     if (!titulo) { plan.erros.push('Tarefa fixa sem título ignorada.'); continue; }
-    const mensal = norm(it.repete) === 'mes' || it.diaDoMes != null;
+    const ciclo = norm(it.repete) === 'ciclo';
+    const mensal = !ciclo && (norm(it.repete) === 'mes' || it.diaDoMes != null);
     const diaDoMes = Math.round(Number(it.diaDoMes));
     if (mensal && !(diaDoMes >= 1 && diaDoMes <= 31)) { plan.erros.push(`“${rotulo}”: dia do mês inválido.`); continue; }
-    const dias = mensal ? [] : parseDias(it.dias ?? it.diasDaSemana);
+    const cicloDias = Math.round(Number(it.cicloDias));
+    const cicloInicio = String(it.cicloInicio ?? '');
+    if (ciclo && !(cicloDias >= 1 && cicloDias <= 60 && DATA_YMD.test(cicloInicio) && !Number.isNaN(Date.parse(`${cicloInicio}T12:00:00Z`)))) { plan.erros.push(`“${rotulo}”: escala inválida.`); continue; }
+    const dias = mensal || ciclo ? [] : parseDias(it.dias ?? it.diasDaSemana);
     if (!dias) { plan.erros.push(`“${rotulo}”: dias da semana não entendidos (${JSON.stringify(it.dias ?? '')}).`); continue; }
     const horario = parseHora(it.horario);
     if (!horario) { plan.erros.push(`“${rotulo}”: na rotina o horário é obrigatório.`); continue; }
@@ -4061,7 +4174,8 @@ async function planImport(data) {
     const aberto = !!(it.semFim ?? it.fimAberto);
     const r = {
       id: U.newId(), titulo, categoriaId: cat.id, clienteId: cli?.id || null, itemId: item?.id || null,
-      repete: mensal ? 'mes' : 'semana', diaDoMes: mensal ? diaDoMes : null, diasDaSemana: dias,
+      repete: mensal ? 'mes' : ciclo ? 'ciclo' : 'semana', diaDoMes: mensal ? diaDoMes : null, diasDaSemana: dias,
+      cicloDias: ciclo ? cicloDias : null, cicloInicio: ciclo ? cicloInicio : null, sobre: it.sobre === true, painel: it.painel === true,
       horario, duracao: aberto ? null : numOuNull(it.duracao), fimAberto: aberto, ...aviso(it), ativo: true, inicio: U.todayStr(),
     };
     const k = recKey(r);
@@ -4159,7 +4273,7 @@ function openImportPreview(plan) {
         <p class="muted sm">${porDia}</p>
         ${lista(
           [...plan.recs].sort(U.byHorarioTitulo),
-          (r) => `<span class="imp-time">${esc(r.horario)}</span>${esc(r.titulo)} <small class="muted">${catNome(r.categoriaId)}${r.clienteId ? ` · ${cliNome(r.clienteId)}` : ''}${r.fimAberto ? ' · sem hora de fim' : ''}</small> ${isMensal(r) ? `<span class="chip month-chip">Todo dia ${Number(r.diaDoMes) || 1}</span>` : dayDots(r.diasDaSemana, 'sm')}${r._duplicada ? ' <small class="muted">(já existe)</small>' : ''}`,
+          (r) => `<span class="imp-time">${esc(r.horario)}</span>${esc(r.titulo)} <small class="muted">${catNome(r.categoriaId)}${r.clienteId ? ` · ${cliNome(r.clienteId)}` : ''}${r.fimAberto ? ' · sem hora de fim' : ''}</small> ${quandoHTML(r)}${r._duplicada ? ' <small class="muted">(já existe)</small>' : ''}`,
         )}</section>`
         : ''
     }
@@ -4283,8 +4397,9 @@ async function exportData() {
     rotina: [...S.recurring].sort(U.byHorarioTitulo).map((r) =>
       limpa({
         titulo: r.titulo, categoria: catNome(r.categoriaId), cliente: cliNome(r.clienteId), item: itemOf(r)?.nome,
-        dias: isMensal(r) ? null : (r.diasDaSemana || []).map((d) => DIA_CODIGO[d]),
-        repete: isMensal(r) ? 'mes' : null, diaDoMes: isMensal(r) ? r.diaDoMes : null,
+        dias: isMensal(r) || isCiclo(r) ? null : (r.diasDaSemana || []).map((d) => DIA_CODIGO[d]),
+        repete: isMensal(r) ? 'mes' : isCiclo(r) ? 'ciclo' : null, diaDoMes: isMensal(r) ? r.diaDoMes : null,
+        cicloDias: isCiclo(r) ? r.cicloDias : null, cicloInicio: isCiclo(r) ? r.cicloInicio : null, sobre: r.sobre || null, painel: r.painel || null,
         horario: r.horario, duracao: r.duracao, semFim: r.fimAberto || null,
         aviso: r.aviso === false ? false : undefined, avisoAntes: r.avisoAntes,
       }),
@@ -4917,7 +5032,8 @@ function openRecForm(r) {
   const editing = !!r.id;
   const dias = r.diasDaSemana || [1, 2, 3, 4, 5];
   const catId = r.categoriaId || defaultCat(!!r.clienteId);
-  const mensal = isMensal(r);
+  const modo = isMensal(r) ? 'mes' : isCiclo(r) ? 'ciclo' : 'semana';
+  const mensal = modo === 'mes';
   openModal(`<form class="modal-body" data-form="rec" data-id="${esc(r.id || '')}" data-dur="${Number(r.duracao) || ''}">
     ${modalHead(editing ? 'Editar tarefa fixa' : 'Nova tarefa fixa')}
     <label class="field"><span>Título</span>
@@ -4926,14 +5042,21 @@ function openRecForm(r) {
     <fieldset class="field">
       <legend>Repete</legend>
       <div class="seg">
-        <label class="seg-opt"><input type="radio" name="repete" value="semana" data-repete ${mensal ? '' : 'checked'}><span>Dias da semana</span></label>
-        <label class="seg-opt"><input type="radio" name="repete" value="mes" data-repete ${mensal ? 'checked' : ''}><span>Todo mês</span></label>
+        <label class="seg-opt"><input type="radio" name="repete" value="semana" data-repete ${modo === 'semana' ? 'checked' : ''}><span>Semana</span></label>
+        <label class="seg-opt"><input type="radio" name="repete" value="mes" data-repete ${mensal ? 'checked' : ''}><span>Mês</span></label>
+        <label class="seg-opt"><input type="radio" name="repete" value="ciclo" data-repete ${modo === 'ciclo' ? 'checked' : ''}><span>Escala</span></label>
       </div>
     </fieldset>
+    <div class="row2" data-rep-ciclo ${modo === 'ciclo' ? '' : 'hidden'}>
+      <label class="field"><span>A cada quantos dias</span>
+        <input type="number" name="cicloDias" min="1" max="60" inputmode="numeric" value="${Number(r.cicloDias) || 2}"></label>
+      <label class="field"><span>Primeiro dia</span><input type="date" name="cicloInicio" value="${esc(DATA_YMD.test(r.cicloInicio || '') ? r.cicloInicio : U.todayStr())}"></label>
+    </div>
+    <p class="hint rec-ciclo-dica" data-rep-ciclo ${modo === 'ciclo' ? '' : 'hidden'}>2 = dia sim, dia não (12x36).</p>
     <label class="field" data-rep-mes ${mensal ? '' : 'hidden'}><span>Dia do mês</span>
       <input type="number" name="diaDoMes" min="1" max="31" inputmode="numeric" value="${Number(r.diaDoMes) || Number(U.todayStr().slice(8))}">
       <small class="hint">Em mês mais curto (ex.: dia 31 em abril), cai no último dia.</small></label>
-    <fieldset class="field" data-rep-semana ${mensal ? 'hidden' : ''}>
+    <fieldset class="field" data-rep-semana ${modo === 'semana' ? '' : 'hidden'}>
       <legend>Repete em</legend>
       <div class="day-picks">${U.ORDEM_SEMANA.map(
         (d) => `<label class="day-pick"><input type="checkbox" name="dias" value="${d}" ${dias.includes(d) ? 'checked' : ''}><span>${U.DIAS_CURTO[d]}</span></label>`,
@@ -4951,6 +5074,10 @@ function openRecForm(r) {
     ${durInfo(r)}
     <label class="switch-row sem-fim"><input type="checkbox" name="semFim" data-sem-fim ${r.fimAberto ? 'checked' : ''}><span class="switch" aria-hidden="true"></span>
       <span>Sem hora de fim <small class="muted">(ex.: igreja, termina quando termina)</small></span></label>
+    <label class="switch-row"><input type="checkbox" name="sobre" ${r.sobre ? 'checked' : ''}><span class="switch" aria-hidden="true"></span>
+      <span>Sobrescrever o mesmo horário</span></label>
+    <label class="switch-row"><input type="checkbox" name="painel" ${r.painel ? 'checked' : ''}><span class="switch" aria-hidden="true"></span>
+      <span>Mostrar no Painel</span></label>
     ${avisoFields(r)}
     <p class="hint">O horário organiza a agenda do dia e os avisos. Você pode concluir a tarefa a qualquer hora do dia.</p>
     ${modalFoot(editing ? 'delete-rec' : '', r.id)}
@@ -5143,7 +5270,7 @@ async function depoisDeFeito(t, antes = null) {
     render();
   }
   const nome = nomeTxt(t);
-  const sobre = !!gcalRegraDe(t)?.sobre;
+  const sobre = !!(t.sobre || gcalRegraDe(t)?.sobre);
   await resolveEncaixe({ id: t.id, nome, titulo: t.titulo, categoriaId: t.categoriaId, sobre, horario: U.fromMin(sp.s), duracao: Math.min(1440, sp.e) - sp.s }, t.data, antes);
   // Virou a madrugada: o pedaço depois da meia-noite também confere as tarefas dos dias seguintes.
   for (let k = 1; k <= 3 && sp.e > 1440 * k; k++) {
@@ -5680,7 +5807,7 @@ const FORMS = {
     render();
     // Caiu em cima de outra tarefa? Pergunta: sobrescrever ou manter as duas.
     // Evento da agenda que sobrescreve e ainda não foi feito: a agenda do dia já abre o espaço sozinha, sem mexer nas outras.
-    const soDesenho = !!gcalRegraDe(salva)?.sobre && !temRegistro(salva);
+    const soDesenho = !!(salva.sobre || gcalRegraDe(salva)?.sobre) && !temRegistro(salva);
     if (mudouHora && salva.horario && salva.duracao && !soDesenho) {
       if (!(await resolveEncaixe(salva, salva.data))) closeModal();
       render();
@@ -5692,10 +5819,14 @@ const FORMS = {
   async rec(form) {
     const f = formData(form);
     const mensal = f.repete === 'mes';
+    const ciclo = f.repete === 'ciclo';
     const dias = new FormData(form).getAll('dias').map(Number).sort();
     const diaDoMes = Math.min(31, Math.max(1, Math.round(Number(f.diaDoMes) || 0)));
+    const cicloDias = Math.round(Number(f.cicloDias));
     if (mensal && !Number(f.diaDoMes)) return toast('Escolha o dia do mês.');
-    if (!mensal && !dias.length) return toast('Escolha pelo menos um dia da semana.');
+    if (ciclo && !(cicloDias >= 1 && cicloDias <= 60)) return toast('Escolha de quantos em quantos dias (1 a 60).');
+    if (ciclo && !(DATA_YMD.test(f.cicloInicio || '') && !Number.isNaN(Date.parse(`${f.cicloInicio}T12:00:00Z`)))) return toast('Escolha o primeiro dia.');
+    if (!mensal && !ciclo && !dias.length) return toast('Escolha pelo menos um dia da semana.');
     const aberto = f.semFim === 'on';
     const data = {
       titulo: f.titulo.trim(),
@@ -5706,9 +5837,13 @@ const FORMS = {
       duracao: aberto ? null : durDoForm(form),
       fimAberto: aberto,
       ...avisoData(f),
-      repete: mensal ? 'mes' : 'semana',
+      repete: mensal ? 'mes' : ciclo ? 'ciclo' : 'semana',
       diaDoMes: mensal ? diaDoMes : null,
-      diasDaSemana: mensal ? [] : dias,
+      diasDaSemana: mensal || ciclo ? [] : dias,
+      cicloDias: ciclo ? cicloDias : null,
+      cicloInicio: ciclo ? f.cicloInicio : null,
+      sobre: f.sobre === 'on',
+      painel: f.painel === 'on',
       ativo: true,
     };
     if (!data.titulo) return;
@@ -5720,7 +5855,7 @@ const FORMS = {
       Object.assign(S.recurring.find((r) => r.id === id) || {}, data);
       // Atualiza as tarefas já geradas de hoje em diante que ainda não foram concluídas.
       const inst = await db.where('dailyTasks', 'recurringTaskId', '==', id);
-      const { diasDaSemana, ativo, repete, diaDoMes: _d, ...fields } = data;
+      const { diasDaSemana, ativo, repete, diaDoMes: _d, cicloDias: _c, cicloInicio: _ci, painel: _p, ...fields } = data;
       const ops = [{ type: 'update', col: 'recurringTasks', id, data }];
       for (const t of inst) {
         if (t.data < today || fechada(t)) continue;
@@ -6239,7 +6374,11 @@ const ACTIONS = {
     const t = findTask(id, date);
     if (!t) return;
     t.removido = false;
-    persist(db.update('dailyTasks', id, { removido: false }));
+    if (t.cobertoPor) {
+      // Tirada pela escala (v65) e trazida de volta à mão: fica no dia, lado a lado com o turno.
+      Object.assign(t, { cobertoPor: false, manter: true });
+      persist(db.update('dailyTasks', id, { removido: false, cobertoPor: false, manter: true }));
+    } else persist(db.update('dailyTasks', id, { removido: false }));
     render();
   },
 
@@ -6282,7 +6421,7 @@ const ACTIONS = {
   },
 
   'rotina-dia': ({ d }) => {
-    S.rotinaDia = d === 'all' || d === 'mes' || d === 'agenda' ? d : Number(d);
+    S.rotinaDia = d === 'all' || d === 'mes' || d === 'ciclo' || d === 'agenda' ? d : Number(d);
     render();
   },
   'rotina-agenda': () => {
@@ -6314,7 +6453,7 @@ const ACTIONS = {
     openRecForm({
       categoriaId: cat,
       clienteId: cli,
-      repete: S.rotinaDia === 'mes' ? 'mes' : 'semana',
+      repete: S.rotinaDia === 'mes' || S.rotinaDia === 'ciclo' ? S.rotinaDia : 'semana',
       diasDaSemana: typeof S.rotinaDia === 'number' ? [S.rotinaDia] : [1, 2, 3, 4, 5],
     }),
   'edit-rec': ({ id }) => {
@@ -6586,9 +6725,9 @@ document.addEventListener('change', (e) => {
     t.form.elements.fim.disabled = t.checked;
     atualizaDur(t.form);
   } else if (t.matches('[data-repete]')) {
-    const mes = t.value === 'mes';
-    t.form.querySelector('[data-rep-mes]').hidden = !mes;
-    t.form.querySelector('[data-rep-semana]').hidden = mes;
+    t.form.querySelector('[data-rep-mes]').hidden = t.value !== 'mes';
+    t.form.querySelector('[data-rep-semana]').hidden = t.value !== 'semana';
+    t.form.querySelectorAll('[data-rep-ciclo]').forEach((x) => (x.hidden = t.value !== 'ciclo'));
   } else if (t.name === 'corLivre') {
     const radio = t.form.querySelector('input[name="cor"][value="custom"]');
     radio.checked = true;

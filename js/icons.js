@@ -12,6 +12,10 @@ const P = {
   loja: '<path d="M4 10.5V20a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-9.5"/><path d="M3 9.2 4.8 4h14.4L21 9.2a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0z"/><path d="M9.5 21v-5.5h5V21"/>',
   docok: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="m9 14.5 2 2 4-4.2"/>',
   balanca: '<path d="M12 3.5v17M7 20.5h10M5 7h14"/><path d="m5 7-2.7 6.5a2.8 2.8 0 0 0 5.4 0zM19 7l-2.7 6.5a2.8 2.8 0 0 0 5.4 0z"/>',
+  // v65: certidão de nascimento (pezinhos), NIS/PIS (mão com moedas) e carteira de trabalho (carteira com maleta)
+  pezinhos: '<path d="M4.6 10.5C4.6 8.4 5.8 7.4 7.2 7.4S9.8 8.4 9.6 10.6C9.5 12 8.8 12.6 8.9 14C9 15.2 9.7 16 9.6 17.6C9.5 19.4 8.5 20.4 7.3 20.4S5.2 19.4 5.3 17.6C5.4 15.8 5.9 14.6 5.4 13.2C5 12.3 4.6 11.7 4.6 10.5z"/><path d="M19.4 8.3C19.4 6.2 18.2 5.2 16.8 5.2S14.2 6.2 14.4 8.4C14.5 9.8 15.2 10.4 15.1 11.8C15 13 14.3 13.8 14.4 15.4C14.5 17.2 15.5 18.2 16.7 18.2S18.8 17.2 18.7 15.4C18.6 13.6 18.1 12.4 18.6 11C19 10.1 19.4 9.5 19.4 8.3z"/><g fill="currentColor" stroke="none"><circle cx="9.2" cy="4.7" r="1.15"/><circle cx="6.9" cy="4.2" r="0.8"/><circle cx="5" cy="4.8" r="0.7"/><circle cx="3.6" cy="6" r="0.6"/><circle cx="14.8" cy="2.5" r="1.15"/><circle cx="17.1" cy="2" r="0.8"/><circle cx="19" cy="2.6" r="0.7"/><circle cx="20.4" cy="3.8" r="0.6"/></g>',
+  nis: '<path d="M11 15h2a2 2 0 1 0 0-4h-3c-.6 0-1.1.2-1.4.6L3 17"/><path d="m7 21 1.6-1.4c.3-.4.8-.6 1.4-.6h4c1.1 0 2.1-.4 2.8-1.2l4.6-4.4a2 2 0 0 0-2.75-2.91l-4.2 3.9"/><path d="m2 16 6 6"/><circle cx="16" cy="9" r="2.9"/><circle cx="6" cy="5" r="3"/>',
+  ctps: '<rect x="4.5" y="2.5" width="15" height="19" rx="2"/><path d="M8 2.5v19"/><rect x="10.5" y="10" width="7" height="5.5" rx="1"/><path d="M12.5 10V8.6h3V10"/>',
   painel: '<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>',
   hoje: '<path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/><path d="M13 6h8"/><path d="M13 12h8"/><path d="M13 18h8"/>',
   horarios: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',

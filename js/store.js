@@ -156,7 +156,7 @@ async function createFirebase() {
 
   // Recado para o robô dos avisos (campo roboPedir do perfil, com a hora do servidor). O robô só olha uma conta
   // quando ela deixa recado: tarefa nova, mudança de horário ou de aviso, rotina, aparelho novo, ajustes de aviso e agenda.
-  const ROBO_TAREFA = ['horario', 'aviso', 'avisoAntes', 'data', 'removido', 'ativo', 'diasDaSemana', 'repete', 'diaDoMes', 'inicio'];
+  const ROBO_TAREFA = ['horario', 'aviso', 'avisoAntes', 'data', 'removido', 'ativo', 'diasDaSemana', 'repete', 'diaDoMes', 'inicio', 'cicloDias', 'cicloInicio', 'sobre', 'duracao'];
   const ROBO_PERFIL = ['notifTarefas', 'avisoAntes', 'notifPendentes', 'notifPendentesHora', 'fuso', 'gcal', 'gcalRegras', 'gcalPedir'];
   const pedeRobo = (op) =>
     op.type === 'set' || op.type === 'merge'

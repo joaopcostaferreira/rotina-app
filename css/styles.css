@@ -7319,3 +7319,32 @@ button.doc-card:focus-visible { outline: 3px solid var(--accent); outline-offset
 .ga-perm .btn { display: flex; justify-content: center; margin: 14px 0 10px; text-decoration: none; }
 .ga-perm p { margin: 0; }
 .ga-erro a, .hint a.ga-permitir { color: inherit; font-weight: 700; text-decoration: underline; }
+
+/* v65: Painel: cartão do turno de trabalho (tarefa fixa com "Mostrar no Painel"); vermelho faltando menos de 12 h. */
+.dash-start { grid-area: start; display: grid; gap: 16px; align-content: start; min-width: 0; }
+.dash-start > .vem { grid-area: auto; }
+.dash .card.turno {
+  display: flex; align-items: center; gap: 14px; width: 100%; padding: 16px 18px; border: 1px solid var(--border);
+  color: var(--text); font: inherit; text-align: left; cursor: pointer; transition: transform 0.15s;
+}
+.card.turno:active { transform: scale(0.985); }
+.turno-ic { flex: none; display: grid; place-items: center; width: 46px; height: 46px; border-radius: 15px; background: var(--c, var(--accent)); color: #fff; }
+.turno-ic .i { width: 24px; height: 24px; }
+.turno-b { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.turno-b small { font-size: 12.5px; font-weight: 650; color: var(--muted); overflow-wrap: anywhere; }
+.turno-b strong { font-size: 19px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.2; }
+.turno-b em { font-style: normal; font-size: 13px; color: var(--muted); }
+.dash .card.turno.alerta { border-color: transparent; background: linear-gradient(135deg, #b91c1c, #ef4444); color: #fff; box-shadow: 0 16px 26px -18px #b91c1c; }
+.card.turno.alerta .turno-ic { background: rgb(255 255 255 / 0.2); }
+.card.turno.alerta .turno-b small, .card.turno.alerta .turno-b em { color: rgb(255 255 255 / 0.9); }
+
+/* v65: documentos mudam de lugar arrastando (no celular, segurando o dedo) */
+.doc-card { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.doc-list li.doc-arrasta { position: relative; z-index: 2; }
+.doc-list li.doc-arrasta .doc-card { transform: scale(1.05); box-shadow: 0 22px 32px -14px var(--d1); opacity: 0.92; }
+body.doc-ordenando { overscroll-behavior: none; }
+@media (max-width: 360px) {
+  .dash .card.turno { gap: 12px; padding: 14px; }
+  .turno-b strong { font-size: 16.5px; }
+}
+.rec-ciclo-dica { margin: -6px 0 14px; }
